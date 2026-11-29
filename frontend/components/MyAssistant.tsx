@@ -12,6 +12,7 @@ import { ChatAttachmentAdapter } from "./attachments/ChatAttachmentAdapter";
 import { DocumentChips } from "./attachments/DocumentChips";
 import { ImageReferenceAdapter } from "./attachments/ImageReferenceAdapter";
 import { TextAttachmentAdapter } from "./attachments/TextAttachmentAdapter";
+import { AssistantMessageWithDownload } from "./chats/AssistantMessageWithDownload";
 import { ExportPdfButton } from "./chats/ExportPdfButton";
 import { StreamRecovery } from "./chats/StreamRecovery";
 import { ThreadActivity } from "./chats/ThreadActivity";
@@ -150,7 +151,11 @@ export function MyAssistant({
           <Thread
             // Reference photos come back from a reload as markers in the
             // text; this user message shows them as thumbnails.
-            components={{ UserMessage: UserMessageWithReferences }}
+            // Answers get "Download .md" beside Copy and Refresh.
+            components={{
+              UserMessage: UserMessageWithReferences,
+              AssistantMessage: AssistantMessageWithDownload,
+            }}
             assistantMessage={{
               components: {
                 Text: MarkdownText,
