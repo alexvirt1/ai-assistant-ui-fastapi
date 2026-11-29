@@ -148,6 +148,26 @@ does nothing during AI-1's reservation, during our own image jobs, while
 another client's ComfyUI job runs, or more than once per
 `CHAT_MODEL_HEAL_INTERVAL` seconds (default 300).
 
+**A chat model as large as the GPU** (e.g. `qwen3.6-ud:35b-a3b-iq2_m`, 11.4 GB
+of the 12.5 GB card at `num_ctx` 8192). A chat model over `BIG_CHAT_MODEL_BYTES`
+(8 GB) leaves no room for anything else, so:
+
+- **After images:** the hand-back waits for the model's size plus
+  `CHAT_MODEL_FIT_MARGIN_BYTES` (1.6 GB), capped at `vram_total` −
+  `GPU_IDLE_RESERVE_BYTES` (0.4 GB, ComfyUI's own context), i.e. until ComfyUI
+  holds nothing. Measured: released in 9 s, then loaded fully in 12 s.
+- **During AI-1's reservation:** the big model is never loaded. The turn says
+  local chat is busy until the reservation ends (`RESERVED_GPU_CHAT=busy`). With
+  `cpu`, it answers with `RESERVED_GPU_FALLBACK_MODEL` (qwen3:8b) on
+  `RESERVED_GPU_CPU_THREADS` CPU threads instead; measured at 3.7 tok/s on AI-1.
+- **Document questions:** matched by keywords (BM25) only. AI-1's Ollama keeps one
+  model loaded (`OLLAMA_MAX_LOADED_MODELS=1`), so an embedding call, even with
+  `num_gpu` 0, would unload the chat model and cost a ~10 s reload. Indexing
+  still uses the GPU.
+
+Agreed with the AI-1 agent: its GPU jobs take a reservation, however short, and
+unload Ollama's models when they do.
+
 **Sharing the GPU host with its owner.** The AI-1 agent can reserve the GPU by
 writing ComfyUI userdata `gpu-reservation.json`
 (`{"holder": "ai-1", "until": "2026-11-21T18:00:00Z", "reason": "..."}`, UTC).

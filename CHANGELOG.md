@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+**Ready for a chat model as large as the GPU** (trial: `qwen3.6-ud:35b-a3b-iq2_m`). On AI-1 it
+writes as fast as qwen3:8b (55–57 tok/s) and got 47 of 59 benchmark questions right against 38, with
+every tool call right, but takes 11.4 of the card's 12.5 GB. So, for any chat model over 8 GB:
+
+- **After images:** the app waits until ComfyUI holds nothing (about 9 s), then reloads the chat
+  model (about 12 s), instead of waiting for a fixed 9.5 GB.
+- **While AI-1 has the GPU reserved:** the big model is not loaded; local chat says it is busy until
+  the reservation ends. Agreed with the AI-1 agent, whose GPU jobs now reserve and unload first.
+- **Document questions** are matched by keywords only, since AI-1's Ollama keeps a single model
+  loaded and an embedding would unload the chat model.
+
+qwen3:8b works exactly as before. Pick the model in the chat's model menu.
+
+**Upgrading.** New optional settings: `BIG_CHAT_MODEL_BYTES`, `RESERVED_GPU_CHAT`,
+`RESERVED_GPU_FALLBACK_MODEL`, `RESERVED_GPU_CPU_THREADS`, `CHAT_MODEL_FIT_MARGIN_BYTES`,
+`GPU_IDLE_RESERVE_BYTES` (see `backend/.env.example`). Restart the backend.
+
 ## [1.11.1] - 2026-11-28
 
 **Fixed: replies could stay slow after other GPU work on AI-1.** When another client left an

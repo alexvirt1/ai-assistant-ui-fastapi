@@ -41,14 +41,22 @@ RETRIEVAL_CHUNK_TOKENS = 400
 RETRIEVAL_OVERLAP_TOKENS = 60
 
 
-def make_embedder(role: str = EMBED_ROLE) -> tuple[OllamaEmbeddings, str]:
+def make_embedder(role: str = EMBED_ROLE, *, on_cpu: bool = False) -> tuple[OllamaEmbeddings, str]:
+    """The embedding model; `on_cpu` keeps it off the GPU (num_gpu 0).
+
+    Note: on AI-1 this does not stop Ollama from evicting the chat model to
+    load the embedder (it keeps one model loaded), so document search skips
+    the embedding beside a big chat model instead (tools/document_search.py).
+    """
     import os
 
     tag = get_tag(role)
+    extra = {"num_gpu": 0} if on_cpu else {}
     return (
         OllamaEmbeddings(
             model=tag,
             base_url=os.getenv("OLLAMA_BASE_URL", "http://192.168.87.160:11434"),
+            **extra,
         ),
         tag,
     )
