@@ -575,3 +575,59 @@ class TestReferences:
         response = client.get("/api/chats/t1/export.pdf")
         assert response.status_code == 200
         assert images_in(response.content) == 1
+
+
+class TestMarkdownExport:
+    def test_turns_tools_images_and_badges(self):
+        from app.chats.export import render_chat_markdown
+
+        messages = [
+            said("user", "How do I rotate the key?\n<attachment name=notes.txt>\nsecret notes\n</attachment>"),
+            {"role": "assistant", "content": [
+                {"type": "tool-call", "toolName": "web_search", "toolCallId": "s1", "args": {}},
+                {"type": "text", "text": "## Steps\n\n1. Open the Console\n2. Create a key"},
+                {"type": "tool-call", "toolName": "cloud_answer", "toolCallId": "c1", "args": {},
+                 "result": json.dumps({"model": "Claude Sonnet 5.5"})},
+            ]},
+            said("user", "Draw it" + marker("r1", "dog.jpg")),
+            {"role": "assistant", "content": [
+                image_call("i1", [{"id": "r1", "name": "dog.jpg"}]),
+                {"type": "text", "text": "Here it is."},
+            ]},
+        ]
+        md = render_chat_markdown("Key rotation", messages,
+                                  datetime(2026, 11, 29, 16, 0, tzinfo=timezone.utc),
+                                  images={"i1": (png(), "astronaut dog")},
+                                  references={"r1": (None, "dog.jpg")})
+        assert md.startswith("# Key rotation\n\n_Exported 2026-11-29 16:00 · 2 questions_")
+        assert "## You\n\nHow do I rotate the key?" in md
+        assert "secret notes" not in md and "[Attached file: notes.txt" in md
+        assert "_Used web_search_\n\n## Steps\n\n1. Open the Console" in md
+        assert "_Answered by Claude Sonnet 5.5_" in md
+        assert "*Reference photos: dog.jpg (deleted)*" in md
+        assert "*[Generated image: astronaut dog]*" in md
+        assert "*Made from these reference photos: dog.jpg (deleted)*" in md
+        assert "reference-image" not in md and md.endswith("Here it is.\n")
+
+    def test_an_empty_chat(self):
+        from app.chats.export import render_chat_markdown
+
+        assert "This conversation has no messages." in render_chat_markdown("t", [])
+
+    def test_filename_keeps_its_extension(self):
+        from app.chats.export import chat_filename
+
+        header = content_disposition(chat_filename("Задача: ключи", "md"))
+        assert 'filename="chat.md"' in header or header.split('filename="')[1].split('"')[0].endswith(".md")
+        assert "filename*=UTF-8''" in header and header.endswith(".md")
+
+    def test_the_endpoint(self, monkeypatch):
+        client = client_for(monkeypatch, {"t1": "Kafka retention"},
+                            [HumanMessage(content="How long?"), AIMessage(content="**Seven days.**")])
+        response = client.get("/api/chats/t1/export.md")
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "text/markdown; charset=utf-8"
+        assert response.headers["cache-control"] == "no-store"
+        assert 'filename="Kafka retention.md"' in response.headers["content-disposition"]
+        assert "## Assistant\n\n**Seven days.**" in response.text
+        assert client.get("/api/chats/nope/export.md").status_code == 404

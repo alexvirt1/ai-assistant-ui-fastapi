@@ -616,11 +616,15 @@ def render_chat_pdf(
     return bytes(pdf.output())
 
 
-def pdf_filename(title: str) -> str:
-    """A filename for the download, from the chat's title."""
+def chat_filename(title: str, extension: str) -> str:
+    """A filename for a download of the chat, from its title."""
     name = re.sub(r"[\\/:*?\"<>|\x00-\x1f]+", " ", title)
     name = re.sub(r"\s+", " ", name).strip(" .")[:80].rstrip(" .")
-    return f"{name or 'chat'}.pdf"
+    return f"{name or 'chat'}.{extension}"
+
+
+def pdf_filename(title: str) -> str:
+    return chat_filename(title, "pdf")
 
 
 def content_disposition(filename: str) -> str:
@@ -630,10 +634,101 @@ def content_disposition(filename: str) -> str:
     `filename*` carries the real name for every browser that reads it (all
     current ones do).
     """
-    stem = filename.removesuffix(".pdf")
+    stem, dot, extension = filename.rpartition(".")
+    if not dot:
+        stem, extension = filename, "pdf"
     stem = unicodedata.normalize("NFKD", stem).encode("ascii", "ignore").decode()
     stem = re.sub(r"[^A-Za-z0-9._ -]+", "_", stem)
     # Dropped non-Latin words leave runs of spaces behind: "Найди на X" -> "  X".
     stem = re.sub(r"\s+", " ", stem).strip(" _.")
-    ascii_name = f"{stem or 'chat'}.pdf"
+    ascii_name = f"{stem or 'chat'}.{extension}"
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
+
+
+# --- Markdown -------------------------------------------------------------------
+
+
+def _md_reference_line(ids: list[str], references: dict[str, tuple[bytes | None, str]],
+                       label: str) -> str:
+    names = []
+    for ref_id in ids:
+        png, name = references.get(ref_id, (None, "photo"))
+        names.append(f"{name} (deleted)" if png is None else name)
+    return f"*{label}: {', '.join(names)}*" if names else ""
+
+
+def render_chat_markdown(
+    title: str,
+    messages: list[dict],
+    exported_at: datetime | None = None,
+    images: dict[str, tuple[bytes | None, str]] | None = None,
+    references: dict[str, tuple[bytes | None, str]] | None = None,
+) -> str:
+    """The conversation as a Markdown document.
+
+    Answers are Markdown already and go in as written; questions too, with
+    attached files named rather than inlined (as in the PDF). A generated
+    image becomes a line with its prompt, a reference photo its file name, a
+    Claude answer a line saying so; other tool calls are named. Images are not
+    embedded: the file stays small, and they can be downloaded from the chat.
+    """
+    exported_at = exported_at or datetime.now().astimezone()
+    images, references = images or {}, references or {}
+    turns = sum(1 for m in messages if m.get("role") == "user")
+    out = [f"# {title}", "",
+           f"_Exported {exported_at:%Y-%m-%d %H:%M} · "
+           f"{turns} question{'s' if turns != 1 else ''}_", ""]
+    if not messages:
+        out += ["This conversation has no messages.", ""]
+
+    for message in messages:
+        parts = message.get("content") or []
+        if message.get("role") == "user":
+            text = "".join(p.get("text", "") for p in parts if p.get("type") == "text")
+            text, ref_ids = split_references(text)
+            out += ["---", "", "## You", ""]
+            if text:
+                out += [_summarize_attachments(text), ""]
+            line = _md_reference_line(ref_ids, references, "Reference photos")
+            if line:
+                out += [line, ""]
+            continue
+
+        out += ["## Assistant", ""]
+        tools: list[str] = []
+
+        def flush_tools():
+            if tools:
+                out.extend([f"_Used {', '.join(tools)}_", ""])
+                tools.clear()
+
+        for part in parts:
+            if part.get("type") == "tool-call":
+                name = part.get("toolName", "tool")
+                image_id = generated_image_id(part)
+                if image_id is not None:
+                    flush_tools()
+                    png, prompt = images.get(image_id, (None, ""))
+                    gone = " (deleted)" if image_id in images and png is None else ""
+                    out += [f"*[Generated image{gone}: {prompt or 'image'}]*", ""]
+                    line = _md_reference_line(generated_image_references(part), references,
+                                              "Made from these reference photos")
+                    if line:
+                        out += [line, ""]
+                    continue
+                if name == "cloud_answer":
+                    flush_tools()
+                    try:
+                        model = json.loads(part.get("result") or "{}").get("model") or "a cloud model"
+                    except (TypeError, ValueError):
+                        model = "a cloud model"
+                    out += [f"_Answered by {model}_", ""]
+                    continue
+                tools.append(name)
+                continue
+            flush_tools()
+            if part.get("type") == "text" and part.get("text", "").strip():
+                out += [part["text"].strip(), ""]
+        flush_tools()
+
+    return "\n".join(out).rstrip() + "\n"
