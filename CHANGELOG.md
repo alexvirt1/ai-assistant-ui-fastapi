@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-11-29
+
 **Fixed: a Claude answer made the browser send the conversation again.** Every Claude answer ends
 with its cost badge, which the chat streams as a tool call. assistant-ui treats a reply that ends on
 a finished tool call as wanting another round, and posted the conversation again by itself. The
