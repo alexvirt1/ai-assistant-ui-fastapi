@@ -326,6 +326,47 @@ async def note_reservation_conflict(thread_id: str) -> None:
                        "will be loaded there. Report this to the AI-1 agent.", held.describe())
 
 
+class EndsOnText:
+    """The run controller, keeping the reply from ending on a tool call.
+
+    assistant-ui ends a streamed message whose last part is a tool call with
+    every result in as "requires action: tool-calls", and then sends the
+    conversation again by itself (shouldContinue). Seen 2026-11-29: every
+    Claude answer ends with its cost badge (the cloud_answer tool call), and
+    the browser posted a second request - rejected with 422, but it would
+    otherwise have run a second, paid Claude turn. A local reply that stops
+    right after a tool would do the same. finish() adds an invisible line
+    break after a trailing tool call, so the message ends on text.
+    """
+
+    def __init__(self, controller: RunController):
+        self._controller = controller
+        self._last_was_tool = False
+
+    def append_text(self, text_delta: str) -> None:
+        self._controller.append_text(text_delta)
+        if text_delta:
+            self._last_was_tool = False
+
+    async def add_tool_call(self, *args, **kwargs):
+        self._last_was_tool = True
+        return await self._controller.add_tool_call(*args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._controller, name)
+
+    async def finish(self) -> None:
+        if not self._last_was_tool:
+            return
+        # A tool call's chunks reach the stream through a reader task of
+        # assistant_stream, text directly: let those readers run first, or the
+        # line break goes out ahead of the tool call it has to follow.
+        for _ in range(20):
+            await asyncio.sleep(0.005)
+        self._controller.append_text("\n")
+        self._last_was_tool = False
+
+
 # Chats with a turn running now (one backend process).
 ACTIVE_TURNS: set[str] = set()
 
@@ -589,10 +630,14 @@ def add_langgraph_route(app: FastAPI, graph, path: str):
                 controller.append_text(BUSY_NOTE)
                 return
             ACTIVE_TURNS.add(thread_id)
+            guarded = EndsOnText(controller)
             try:
-                await run_with_heartbeat(controller)
+                await run_with_heartbeat(guarded)
             finally:
-                ACTIVE_TURNS.discard(thread_id)
+                try:
+                    await guarded.finish()
+                finally:
+                    ACTIVE_TURNS.discard(thread_id)
 
         async def run_with_heartbeat(controller: RunController):
             asyncio.create_task(note_reservation_conflict(thread_id))

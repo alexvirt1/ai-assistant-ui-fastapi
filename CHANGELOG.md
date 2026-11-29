@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+**Fixed: a Claude answer made the browser send the conversation again.** Every Claude answer ends
+with its cost badge, which the chat streams as a tool call. assistant-ui treats a reply that ends on
+a finished tool call as wanting another round, and posted the conversation again by itself. The
+repeat was rejected (422, a console error) instead of running a second, paid Claude turn, but only
+by luck. Now the backend ends such a reply on text, and the browser never starts a round by itself.
+
 ## [1.12.0] - 2026-11-29
 
 **Ready for a chat model as large as the GPU** (trial: `qwen3.6-ud:35b-a3b-iq2_m`). On AI-1 it
