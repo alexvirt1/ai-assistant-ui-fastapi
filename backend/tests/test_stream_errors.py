@@ -195,3 +195,48 @@ class TestDuringAI1Reservation:
         text = post(client_for(Recording()))
         assert "On the CPU" in text and "Hi" in text
         assert (seen["local_model"], seen["local_num_gpu"], seen["local_num_thread"]) == ("qwen3:8b", 0, 6)
+
+
+class TestEndsOnText:
+    """A reply must not end on a tool call, or assistant-ui sends it again."""
+
+    class Recorder:
+        def __init__(self):
+            self.parts = []
+
+        def append_text(self, text):
+            self.parts.append(("text", text))
+
+        async def add_tool_call(self, name, call_id=None):
+            self.parts.append(("tool", name))
+            return object()
+
+    async def test_a_trailing_tool_call_gets_a_line_break(self):
+        from app.add_langgraph_route import EndsOnText
+
+        inner = self.Recorder()
+        guarded = EndsOnText(inner)
+        guarded.append_text("Answer.")
+        await guarded.add_tool_call("cloud_answer", "cloud-1")
+        await guarded.finish()
+        assert inner.parts[-1] == ("text", "\n")
+
+    async def test_text_after_tools_needs_nothing(self):
+        from app.add_langgraph_route import EndsOnText
+
+        inner = self.Recorder()
+        guarded = EndsOnText(inner)
+        await guarded.add_tool_call("web_search", "c1")
+        guarded.append_text("Found it.")
+        await guarded.finish()
+        assert inner.parts == [("tool", "web_search"), ("text", "Found it.")]
+
+    async def test_an_empty_delta_does_not_count_as_text(self):
+        from app.add_langgraph_route import EndsOnText
+
+        inner = self.Recorder()
+        guarded = EndsOnText(inner)
+        await guarded.add_tool_call("generate_image", "c1")
+        guarded.append_text("")
+        await guarded.finish()
+        assert inner.parts[-1] == ("text", "\n")

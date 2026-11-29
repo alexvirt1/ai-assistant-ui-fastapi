@@ -244,7 +244,11 @@ async def test_cloud_turn_streams_text_tools_and_badge(routing, monkeypatch):
     text = await coro
     lines = [ln for ln in text.splitlines() if ln]
     deltas = "".join(json.loads(ln[2:]) for ln in lines if ln.startswith("0:"))
-    assert deltas == "aa it is noon"
+    # The trailing "\n" keeps the message from ending on the badge's tool call,
+    # which made assistant-ui send the conversation again (EndsOnText).
+    assert deltas == "aa it is noon\n"
+    badge_at = next(i for i, ln in enumerate(lines) if ln.startswith("b:") and "cloud_answer" in ln)
+    assert lines.index('0:"\\n"') > badge_at      # the last part is text, after the badge
     args = "".join(json.loads(ln[2:])["argsTextDelta"] for ln in lines if ln.startswith("c:")
                    and json.loads(ln[2:])["toolCallId"] == "toolu_1")
     assert args == '{"tz": "UTC"}'

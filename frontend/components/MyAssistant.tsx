@@ -94,6 +94,11 @@ export function MyAssistant({
     // built-in ComposerAddAttachment opens an <input type="file"> filtered by
     // the adapter's `accept`, so no custom UI is needed.
     adapters: { attachments: attachmentAdapter },
+    // Every tool runs on the backend; the browser must never start a second
+    // round by itself. assistant-ui does when a streamed reply ends on a
+    // finished tool call - every Claude answer did, with its cost badge, and
+    // the repeat would have been a second, paid Claude turn (2026-11-29).
+    maxSteps: 1,
   });
 
   return (
