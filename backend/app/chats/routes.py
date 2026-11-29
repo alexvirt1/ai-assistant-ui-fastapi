@@ -20,7 +20,15 @@ from ..identity import current_user_id
 from ..images import store as image_store
 from ..references import store as reference_store
 from . import store as chat_store
-from .export import Diagram, content_disposition, diagram_key, pdf_filename, render_chat_pdf
+from .export import (
+    Diagram,
+    chat_filename,
+    content_disposition,
+    diagram_key,
+    pdf_filename,
+    render_chat_markdown,
+    render_chat_pdf,
+)
 from .messages import to_core_messages
 
 logger = logging.getLogger(__name__)
@@ -149,22 +157,43 @@ def make_chats_router(graph, checkpointer=None) -> APIRouter:
         """The PDF, with the chat's Mermaid diagrams as drawn by the browser."""
         return await _export(thread_id, user_id, _decode_diagrams(request.diagrams))
 
-    async def _export(thread_id: str, user_id: str, diagrams: dict[str, Diagram]) -> Response:
+    @router.get("/{thread_id}/export.md")
+    async def export_chat_markdown(
+        thread_id: str,
+        user_id: str = Depends(current_user_id),
+    ) -> Response:
+        """The conversation as a Markdown file."""
+        thread, messages, images, references = await _export_inputs(thread_id, user_id)
+        title = thread.title or "Untitled chat"
+        markdown = render_chat_markdown(title, to_core_messages(messages), None, images, references)
+        return Response(
+            content=markdown.encode("utf-8"),
+            media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": content_disposition(chat_filename(title, "md")),
+                "Cache-Control": "no-store",
+            },
+        )
+
+    async def _export_inputs(thread_id: str, user_id: str):
         # Same ownership gate as the history endpoint: this is the history,
         # just in another format.
         thread = await chat_store.get_thread(thread_id, user_id)
         if thread is None:
             raise HTTPException(status_code=404, detail="No such chat")
-
         state = await graph.aget_state({"configurable": {"thread_id": thread_id}})
         messages = (state.values or {}).get("messages", []) if state else []
-        title = thread.title or "Untitled chat"
-        # Off the event loop: laying out a long conversation is CPU-bound, and
-        # a streaming answer in another tab would stall while it ran.
         stored = await image_store.get_thread_images(thread_id, user_id)
         images = {key: (image.png, image.prompt) for key, image in stored.items()}
         refs = await reference_store.list_for_thread(thread_id, user_id, include_deleted=True)
         references = {str(r.id): (None if r.deleted else r.png, r.name) for r in refs}
+        return thread, messages, images, references
+
+    async def _export(thread_id: str, user_id: str, diagrams: dict[str, Diagram]) -> Response:
+        thread, messages, images, references = await _export_inputs(thread_id, user_id)
+        title = thread.title or "Untitled chat"
+        # Off the event loop: laying out a long conversation is CPU-bound, and
+        # a streaming answer in another tab would stall while it ran.
         pdf = await run_in_threadpool(
             render_chat_pdf, title, to_core_messages(messages), None, diagrams, images,
             references,

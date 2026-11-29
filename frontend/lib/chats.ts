@@ -142,6 +142,23 @@ export async function deleteChat(threadId: string): Promise<void> {
 }
 
 /** Where a chat's PDF is served from. */
+export function chatMarkdownUrl(threadId: string): string {
+  return `/api/chats/${encodeURIComponent(threadId)}/export.md`;
+}
+
+/** The whole conversation as a Markdown file, built by the backend like the PDF. */
+export async function fetchChatMarkdown(
+  threadId: string,
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch(chatMarkdownUrl(threadId));
+  if (!response.ok) {
+    throw new Error(`Export failed (${response.status})`);
+  }
+  const filename =
+    filenameFromDisposition(response.headers.get("content-disposition")) ?? "chat.md";
+  return { blob: await response.blob(), filename };
+}
+
 export function chatPdfUrl(threadId: string): string {
   return `/api/chats/${encodeURIComponent(threadId)}/export.pdf`;
 }
