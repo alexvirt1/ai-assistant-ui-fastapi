@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-11-29
+
 **Ready for a chat model as large as the GPU** (trial: `qwen3.6-ud:35b-a3b-iq2_m`). On AI-1 it
 writes as fast as qwen3:8b (55–57 tok/s) and got 47 of 59 benchmark questions right against 38, with
 every tool call right, but takes 11.4 of the card's 12.5 GB. So, for any chat model over 8 GB:
