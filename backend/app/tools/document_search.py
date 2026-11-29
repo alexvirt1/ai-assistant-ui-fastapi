@@ -16,6 +16,7 @@ import uuid
 from langchain_core.tools import tool
 
 from ..documents.embeddings import embed_query, make_embedder
+from ..images import service as image_service
 from ..documents.indexing import ensure_indexed
 from ..documents.retrieval import build_context, hybrid_search
 from ..documents.store import get_document, load_retrieval_chunks
@@ -86,11 +87,18 @@ async def search_document(document_id: str, question: str) -> str:
     # cudaMalloc out of memory. Raising here aborted the whole graph run and the
     # user got an empty reply. BM25 needs no model at all, so a failed embedding
     # costs ranking quality rather than the answer.
-    try:
-        query_vector = await embed_query(question, embedder)
-    except Exception as exc:
-        logger.warning("embedding the question failed (%s); using lexical search", exc)
-        query_vector = None
+    # A chat model that fills the GPU is evicted by any embedding call: measured
+    # on AI-1, even with num_gpu 0 Ollama unloaded qwen3.6 for the embedder
+    # (it keeps one model loaded), and reloading it took about 10 s. So beside a
+    # big model the question is matched by keywords (BM25) alone.
+    query_vector = None
+    if await image_service.chat_model_is_big():
+        logger.info("chat model fills the GPU; searching %s by keywords only", document_id)
+    else:
+        try:
+            query_vector = await embed_query(question, embedder)
+        except Exception as exc:
+            logger.warning("embedding the question failed (%s); using lexical search", exc)
 
     matches = hybrid_search(question, query_vector, stored, texts, top_k=TOP_K)
     if not matches:
