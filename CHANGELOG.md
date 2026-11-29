@@ -12,6 +12,11 @@ It saves the answer exactly as written (headings, lists, code, math, diagram sou
 file named after its first heading, e.g. `rotate-the-api-key.md`, in any language. Web searches,
 image cards and the cloud badge are left out. Works on phones too; nothing leaves the browser.
 
+**Export the whole chat as Markdown.** "Export MD" (phones: "MD") beside Export PDF downloads the
+conversation as `<chat title>.md`: questions and answers as written, attached files named instead
+of inlined, generated images as their prompts, reference photos by file name, Claude answers marked.
+Built by the backend from the stored chat, like the PDF (`GET /api/chats/{id}/export.md`).
+
 ## [1.12.1] - 2026-11-29
 
 **Fixed: a Claude answer made the browser send the conversation again.** Every Claude answer ends

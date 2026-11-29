@@ -13,6 +13,7 @@ import { DocumentChips } from "./attachments/DocumentChips";
 import { ImageReferenceAdapter } from "./attachments/ImageReferenceAdapter";
 import { TextAttachmentAdapter } from "./attachments/TextAttachmentAdapter";
 import { AssistantMessageWithDownload } from "./chats/AssistantMessageWithDownload";
+import { ExportMarkdownButton } from "./chats/ExportMarkdownButton";
 import { ExportPdfButton } from "./chats/ExportPdfButton";
 import { StreamRecovery } from "./chats/StreamRecovery";
 import { ThreadActivity } from "./chats/ThreadActivity";
@@ -140,6 +141,7 @@ export function MyAssistant({
             <HybridControls threadId={threadId} />
             <OpenInClaudeButton />
             {threadId ? <ExportPdfButton threadId={threadId} /> : null}
+            {threadId ? <ExportMarkdownButton threadId={threadId} /> : null}
             <ModelPicker />
             <ThemeToggle />
           </div>

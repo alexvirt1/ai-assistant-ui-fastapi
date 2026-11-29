@@ -446,6 +446,13 @@ history is then keyed by the `threadId` the frontend sends with each request.
 Without `DATABASE_URL` the graph runs without a checkpointer and every request
 starts from an empty history.
 
+### Markdown export
+
+`GET /api/chats/{id}/export.md` returns the conversation as Markdown: answers as
+written, attached files named, generated images as their prompts, reference photos
+by name, Claude answers marked. Same ownership check as the PDF; `Cache-Control:
+no-store`.
+
 ### PDF export
 
 `GET /api/chats/{id}/export.pdf` returns a conversation as one PDF, built from
