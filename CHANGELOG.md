@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-11-29
+
 **Download an answer as Markdown.** Every answer now has a download button beside Copy and Refresh.
 It saves the answer exactly as written (headings, lists, code, math, diagram source) as a `.md`
 file named after its first heading, e.g. `rotate-the-api-key.md`, in any language. Web searches,
