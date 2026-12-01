@@ -28,7 +28,7 @@ from io import BytesIO
 
 from PIL import Image, UnidentifiedImageError
 
-from ..models import ollama
+from ..models import chat_settings, ollama
 from ..models.selection import current_tag
 from ..references import caption as captions
 from ..references import store as reference_store
@@ -58,6 +58,10 @@ _pending = 0
 # a GPU that is genuinely too full can't make every turn wait for a reload.
 HEAL_INTERVAL = float(os.getenv("CHAT_MODEL_HEAL_INTERVAL", "300"))
 _last_heal = float("-inf")
+# Models found not to fit the GPU even after a heal, with the context they ran
+# at: healing them again would only cost another reload (seen: three loads of
+# qwen3.8-27b-uncensored in a minute, each reaching 87% again).
+_cannot_fit: set[tuple[str, int]] = set()
 
 # What each chat model took in memory when last seen resident (it depends on
 # num_ctx), so the hand-back can wait for as much free VRAM as it needs.
@@ -233,7 +237,8 @@ async def _return_gpu_to_chat() -> None:
         return
     await comfyui.free_memory()
     tag = current_tag()
-    num_ctx = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
+    # The chat model's own context, or Ollama reloads it on the next turn.
+    num_ctx = chat_settings.num_ctx(tag)
     # Twice at most: a model loaded while memory was still short stays partly
     # on the CPU until it is unloaded, so check and reload once.
     for attempt in (1, 2):
@@ -340,6 +345,9 @@ async def heal_chat_model() -> bool:
         if model is None or model.fully_on_gpu:
             return False
         _model_sizes[tag] = model.size_bytes
+        fit_key = (tag, chat_settings.num_ctx(tag))
+        if fit_key in _cannot_fit:
+            return False
         if time.monotonic() - _last_heal < HEAL_INTERVAL:
             return False
         if await comfyui.reservation() is not None or await comfyui.queue_busy():
@@ -351,6 +359,12 @@ async def heal_chat_model() -> bool:
         async with _lock:
             await ollama.unload(tag)
             await _return_gpu_to_chat()
+        after = next((m for m in await ollama.resident() if m.tag == tag), None)
+        if after is not None and not after.fully_on_gpu:
+            _cannot_fit.add(fit_key)
+            logger.warning("%s does not fit the GPU at num_ctx %d even on an empty card; not "
+                           "reloading it again (lower its num_ctx in chat_models.yaml)",
+                           tag, fit_key[1])
         return True
     except Exception:
         logger.exception("could not check or heal the chat model's GPU placement")

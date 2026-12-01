@@ -326,6 +326,23 @@ async def note_reservation_conflict(thread_id: str) -> None:
                        "will be loaded there. Report this to the AI-1 agent.", held.describe())
 
 
+def log_model_step(msg, thread_id: str) -> None:
+    """One line per finished local model call: why it stopped, and how much it wrote.
+
+    Asked for by the AI-1 agent while tracing a tool loop: llama-server does not
+    log done_reason, and calls ending at exactly 128 tokens could have been cut
+    off (done_reason "length") rather than finished.
+    """
+    meta = getattr(msg, "response_metadata", None) or {}
+    reason = meta.get("done_reason")
+    if not reason:
+        return
+    level = logging.WARNING if reason == "length" else logging.INFO
+    logger.log(level, "model step %s: done_reason=%s eval_count=%s prompt_eval_count=%s "
+               "tool_calls=%d", thread_id, reason, meta.get("eval_count"),
+               meta.get("prompt_eval_count"), len(getattr(msg, "tool_calls", None) or []))
+
+
 class EndsOnText:
     """The run controller, keeping the reply from ending on a tool call.
 
@@ -538,6 +555,7 @@ def add_langgraph_route(app: FastAPI, graph, path: str):
                         continue
 
                     if isinstance(msg, AIMessageChunk) or isinstance(msg, AIMessage):
+                        log_model_step(msg, thread_id)
                         streamed = is_streamed_delta(msg, metadata)
                         if streamed:
                             # A cloud model streams deltas: each piece is new

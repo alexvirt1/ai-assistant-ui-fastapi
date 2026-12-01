@@ -1,0 +1,9 @@
+# Per-model settings for the chat agent (app/models/chat_settings.py).
+# Keys are Ollama tags. Settings: num_ctx (default OLLAMA_NUM_CTX) and
+# temperature (a number, or "model" for the Modelfile's own sampling;
+# default CHAT_TEMPERATURE). Re-read when the file changes.
+
+# 11.6 GB: at the default 24576 only 87% of it fits the 12 GB GPU and it writes
+# ~7 tok/s; at 8192, 92% and ~13.5 tok/s (AI-1, 2026-12-01).
+qwen3.8-27b-uncensored:iq3_xxs:
+  num_ctx: 8192
