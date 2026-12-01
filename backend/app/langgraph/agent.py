@@ -15,7 +15,7 @@ from langgraph.prebuilt.chat_agent_executor import AgentState
 from ..cloud import models as cloud_models
 from ..cloud.history import cloud_view
 from ..documents.chunker import count_message_tokens
-from ..models import DEFAULT_ROLE, make_chat_model
+from ..models import DEFAULT_ROLE, chat_settings, make_chat_model
 from ..models.selection import current_tag
 from ..tools import compose_prompt, get_enabled_specs
 from ..tools.builtin.escalate import ESCALATE_HINT
@@ -81,6 +81,51 @@ def tools_for(route: dict, tools: list) -> list:
     return chosen
 
 
+# --- tool loops -------------------------------------------------------------
+#
+# Seen 2026-12-01 (qwen3.8-27b-uncensored): the model called the same tool with
+# the same arguments 23 times in one turn, each round adding ~500 tokens, until
+# the prompt reached num_ctx; Ollama then dropped the oldest messages, the
+# user's among them, and the model's renderer refused ("no user query found in
+# messages"). So a turn gets at most MAX_TOOL_ROUNDS tool rounds, and a repeat
+# of a call already made in the turn ends the tool use: the next model call has
+# no tools and is told to answer from what it has.
+
+MAX_TOOL_ROUNDS = int(os.getenv("MAX_TOOL_ROUNDS", "8"))
+
+
+def current_turn(messages: list) -> list:
+    """The messages from the latest human message on (the turn being answered)."""
+    for i in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[i], HumanMessage):
+            return messages[i:]
+    return list(messages)
+
+
+def _call_key(call: dict) -> tuple:
+    import json
+
+    return call.get("name"), json.dumps(call.get("args") or {}, sort_keys=True, default=str)
+
+
+def tool_stop_reason(messages: list) -> str | None:
+    """Why the next model call must answer without tools, or None."""
+    rounds = [m for m in current_turn(messages) if isinstance(m, AIMessage) and m.tool_calls]
+    seen: set = set()
+    for message in rounds:
+        for call in message.tool_calls:
+            key = _call_key(call)
+            if key in seen:
+                return (f"You called {call.get('name')} again with the same arguments; its result "
+                        "is already above. Do not call any more tools. Answer the user now from "
+                        "what you have, and say what you could not find.")
+            seen.add(key)
+    if len(rounds) >= MAX_TOOL_ROUNDS:
+        return (f"You have used {len(rounds)} tool steps for this message, the limit. Do not call "
+                "any more tools. Answer the user now from what you have, and say what is missing.")
+    return None
+
+
 def make_model_selector(tools: list):
     """The agent's model, re-resolved on every step from the selection.
 
@@ -97,6 +142,9 @@ def make_model_selector(tools: list):
     def select_model(state, runtime):
         route = turn_route()
         chosen = tools_for(route, tools)
+        messages = state.get("messages", []) if hasattr(state, "get") else []
+        if tool_stop_reason(messages):
+            chosen = []     # answer now: see tool_stop_reason
         names = tuple(sorted(t.name for t in chosen))
         if route.get("answer_with") == "cloud" and route.get("cloud_model"):
             key = ("cloud", route["cloud_model"], names)
@@ -110,7 +158,8 @@ def make_model_selector(tools: list):
                  if route.get(f"local_{k}") is not None}
         key = (tag, names, tuple(sorted(extra.items())))
         if key not in bound:
-            bound[key] = make_chat_model(DEFAULT_ROLE, model=tag, **extra).bind_tools(chosen)
+            model = make_chat_model(DEFAULT_ROLE, model=tag, **extra)
+            bound[key] = model.bind_tools(chosen) if chosen else model
         return bound[key]
 
     return select_model
@@ -144,6 +193,44 @@ HISTORY_MAX_TOKENS = int(
     os.getenv("HISTORY_MAX_TOKENS")
     or int(os.getenv("OLLAMA_NUM_CTX", "8192")) // 3
 )
+
+
+def history_budget(tag: str) -> int:
+    """History tokens for `tag`: a third of its own context when chat_models.yaml
+    gives it one (and HISTORY_MAX_TOKENS is not set), else HISTORY_MAX_TOKENS."""
+    if chat_settings.settings(tag).get("num_ctx") and not os.getenv("HISTORY_MAX_TOKENS"):
+        return chat_settings.num_ctx(tag) // 3
+    return HISTORY_MAX_TOKENS
+
+
+def turn_budget(tag: str) -> int:
+    """Most the current turn may take when it alone is over the history budget.
+
+    Half the context: room is left for the system prompt and tool schemas
+    (~6K tokens) and the answer, so Ollama never has to cut messages itself.
+    """
+    return max(history_budget(tag), chat_settings.num_ctx(tag) // 2)
+
+
+def fit_turn(turn: list, budget: int) -> list:
+    """The current turn within `budget` tokens, dropping its oldest tool rounds.
+
+    The human message always stays, and a tool round (the AIMessage with its
+    calls and their ToolMessages) goes as a whole, so no result is orphaned.
+    The latest round always stays.
+    """
+    if not turn or count_message_tokens(turn) <= budget:
+        return turn
+    head, rest = turn[:1], turn[1:]
+    rounds: list[list] = []
+    for message in rest:
+        if isinstance(message, AIMessage) or not rounds:
+            rounds.append([message])
+        else:
+            rounds[-1].append(message)
+    while len(rounds) > 1 and count_message_tokens(head + [m for r in rounds for m in r]) > budget:
+        rounds.pop(0)
+    return head + [m for r in rounds for m in r]
 
 
 class DocumentAwareState(AgentState, total=False):
@@ -314,6 +401,10 @@ def make_prompt(system_prompt: str):
         base = system_prompt
         if route.get("chat_mode") == "auto":
             base = f"{system_prompt}\n- {ESCALATE_HINT}"
+        stop = tool_stop_reason(messages)
+        if stop:
+            base = f"{base}\n\n{stop}"
+        tag = route.get("local_model") or current_tag()
         extras = "\n\n".join(block for block in (attached, references) if block)
         active_system = (
             SystemMessage(f"{base}\n\n{extras}") if extras
@@ -324,7 +415,7 @@ def make_prompt(system_prompt: str):
         messages = _retire_stale_tool_results(messages)
         trimmed = trim_messages(
             messages,
-            max_tokens=HISTORY_MAX_TOKENS,
+            max_tokens=history_budget(tag),
             # Script-aware, unlike count_tokens_approximately: on Russian that
             # one undercounts by ~1.94x, so the trimmer kept nearly double its
             # budget and could overflow the real context window. Identical on
@@ -343,6 +434,10 @@ def make_prompt(system_prompt: str):
         # only a system prompt would lose the user's question entirely.
         if not trimmed:
             trimmed = _minimal_tail(messages)
+            # The current turn alone is over budget (a long tool loop): drop
+            # its oldest tool rounds rather than let it reach num_ctx.
+            if trimmed and isinstance(trimmed[0], HumanMessage):
+                trimmed = fit_turn(list(trimmed), turn_budget(tag))
         return [active_system] + list(trimmed)
 
     return prompt

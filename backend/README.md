@@ -168,6 +168,21 @@ of the 12.5 GB card at `num_ctx` 8192). A chat model over `BIG_CHAT_MODEL_BYTES`
 Agreed with the AI-1 agent: its GPU jobs take a reservation, however short, and
 unload Ollama's models when they do.
 
+**Per-model chat settings** (`chat_models.yaml`, re-read when it changes):
+`num_ctx` and `temperature` per Ollama tag. A number, or `model` to leave the
+Modelfile's sampling in charge; other models use `CHAT_TEMPERATURE` (0). The
+hand-back preload uses the same context, so the model is not reloaded on the
+next turn.
+
+**Tool loops.** One answer may take `MAX_TOOL_ROUNDS` (8) tool steps, and
+calling a tool again with the same arguments ends tool use. Either way the next
+model call has no tools and is told to answer from what it has. If the current
+turn grows past the history budget, its oldest tool steps are dropped, never
+the user's message, staying under half the context. (Seen: 23 identical calls
+filled the context, Ollama cut the user's message, and the model's renderer
+refused with "no user query found in messages".) Every finished model call is
+logged with `done_reason` and `eval_count`.
+
 **Sharing the GPU host with its owner.** The AI-1 agent can reserve the GPU by
 writing ComfyUI userdata `gpu-reservation.json`
 (`{"holder": "ai-1", "until": "2026-11-21T18:00:00Z", "reason": "..."}`, UTC).

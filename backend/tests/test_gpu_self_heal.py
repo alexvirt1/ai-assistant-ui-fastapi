@@ -40,6 +40,7 @@ def gpu(monkeypatch):
     monkeypatch.setattr(comfyui, "queue_busy", queue_busy)
     monkeypatch.setattr(service, "_last_heal", float("-inf"))
     monkeypatch.setattr(service, "_pending", 0)
+    monkeypatch.setattr(service, "_cannot_fit", set())
     return state
 
 
