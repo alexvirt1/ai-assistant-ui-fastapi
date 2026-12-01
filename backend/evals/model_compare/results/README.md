@@ -1,5 +1,22 @@
 # Model comparison results
 
+## Greedy vs the Modelfile's sampling (2026-12-01)
+
+The app sent temperature 0 until 1.13.1. The Qwen3.x Modelfiles ask for temperature 1, top_k 20 and top_p 0.95; qwen3.6 also sets presence_penalty 1.5. Run in a reserved window, 22:26–23:00 UTC.
+
+| Model | Sampling | Questions | Hit the cap | Tools (call / args) | Writing speed |
+|---|---|---:|---:|---|---:|
+| qwen3.6-ud:35b-a3b-iq2_m | greedy | 47/59 | 4 | 14/14, 14/14 | 55 tok/s |
+| qwen3.6-ud:35b-a3b-iq2_m | Modelfile | **49/59** | 5 | 14/14, 14/14 | 56 tok/s |
+| qwen3.8-27b-uncensored:iq3_xxs @8192, 92% on the GPU | Modelfile | 45/59 | 13 | 13/14, 12/14 | ~13 tok/s |
+
+**Uncensored model misses:**
+- For "latest F1 race winner" it called current_time instead of web_search.
+- It used the document's file name instead of its id.
+
+**Decision (chat_models.yaml):** the Modelfile's sampling for qwen3.6 and the qwen3.8 models. qwen3:8b stays greedy, since its sampling hasn't been benchmarked.
+
+
 ## qwen3:8b vs two larger models on AI-1 (2026-11-28)
 
 The models compared are all in AI-1's Ollama already. Test conditions:
