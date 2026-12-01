@@ -1,3 +1,4 @@
+import logging
 import os
 from contextlib import asynccontextmanager
 
@@ -8,7 +9,27 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from .add_langgraph_route import add_langgraph_route
+def _configure_app_logging() -> None:
+    """Send the app's own log lines (the `app` loggers) to stderr, i.e. the journal.
+
+    Nothing configured logging before, so only warnings reached the journal
+    through Python's fallback handler, and the INFO lines (a model step's
+    done_reason, a heal skipped, keyword-only search) were dropped.
+    LOG_LEVEL changes the level.
+    """
+    log = logging.getLogger("app")
+    if log.handlers:
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    log.addHandler(handler)
+    log.setLevel(os.getenv("LOG_LEVEL", "INFO").upper())
+    log.propagate = False
+
+
+_configure_app_logging()
+
+from .add_langgraph_route import add_langgraph_route  # noqa: E402
 from .chats import store as chat_store
 from .chats.routes import make_chats_router
 from .documents import store as document_store

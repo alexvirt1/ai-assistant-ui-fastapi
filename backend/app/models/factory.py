@@ -9,6 +9,7 @@ import os
 
 from langchain_ollama import ChatOllama
 
+from . import chat_settings
 from .ollama import BASE_URL, KEEP_ALIVE
 from .registry import DEFAULT_ROLE, get_tag
 
@@ -31,11 +32,14 @@ def make_chat_model(role: str = DEFAULT_ROLE, **overrides) -> ChatOllama:
     is `extra="ignore"` that spelling is now silently discarded rather than
     raising — which would quietly let reasoning output back into chat.
     """
+    # num_ctx and temperature follow the model (chat_settings.py): one context
+    # size or greedy decoding does not suit every model.
+    tag = overrides.get("model") or get_tag(role)
     settings = dict(
-        model=get_tag(role),
+        model=tag,
         base_url=os.getenv("OLLAMA_BASE_URL", BASE_URL),
-        temperature=0,
-        num_ctx=int(os.getenv("OLLAMA_NUM_CTX", "8192")),
+        temperature=chat_settings.temperature(tag),
+        num_ctx=chat_settings.num_ctx(tag),
         keep_alive=KEEP_ALIVE,
         disable_streaming="tool_calling",
         reasoning=False,

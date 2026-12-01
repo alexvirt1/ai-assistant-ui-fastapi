@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-01
+
+**Fixed: a chat could fail after minutes with "no user query found in messages".** Seen with
+`qwen3.8-27b-uncensored`: the model called the same tool with the same arguments 23 times in one
+answer, each round adding ~500 tokens, until the conversation filled the model's context. Ollama
+then cut the oldest messages, the question among them, and the model refused to run.
+
+- **Tool loops are stopped:** at most 8 tool steps per answer, and a repeated identical call ends
+  tool use; the model is then told to answer from what it has.
+- **Long answers are trimmed inside the turn:** the oldest tool steps go first, never the question.
+- **Per-model settings** (`backend/chat_models.yaml`): the context size and sampling per model.
+  qwen3.6 and the qwen3.8 models now use their own recommended sampling instead of temperature 0
+  (benchmarked: qwen3.6 49/59 against 47/59, tool calls unchanged at 14/14);
+  `qwen3.8-27b-uncensored` runs at an 8K context, which roughly doubles its speed.
+- **Self-heal** no longer reloads a model that cannot fit the GPU (it had reloaded that model
+  before every message, 30 s each time).
+- **Logs:** every model step is logged with why it ended, and the app's informational log lines
+  now reach the journal.
+
+**Upgrading.** New optional settings: `CHAT_TEMPERATURE`, `MAX_TOOL_ROUNDS`, `CHAT_MODELS_CONFIG`,
+`LOG_LEVEL` (see `backend/.env.example`). Restart the backend.
+
 ## [1.13.0] - 2026-11-29
 
 **Download an answer as Markdown.** Every answer now has a download button beside Copy and Refresh.

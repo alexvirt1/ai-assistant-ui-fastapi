@@ -1,0 +1,21 @@
+# Per-model settings for the chat agent (app/models/chat_settings.py).
+# Keys are Ollama tags. Settings: num_ctx (default OLLAMA_NUM_CTX) and
+# temperature (a number, or "model" for the Modelfile's own sampling;
+# default CHAT_TEMPERATURE, 0). Re-read when the file changes.
+
+# Qwen3.6/3.8 are made for sampling (Modelfile: temp 1, top_k 20, top_p 0.95;
+# qwen3.6 also presence_penalty 1.5); greedy decoding can make them loop.
+# Benchmarked 2026-12-01: qwen3.6 49/59 with it against 47/59 greedy, tool
+# calls 14/14 either way (backend/evals/model_compare/results on model-compare).
+qwen3.6-ud:35b-a3b-iq2_m:
+  temperature: model
+
+qwen3.8-ud:27b-iq3_xxs:
+  temperature: model
+
+# 11.6 GB: at the default 24576 only 87% of it fits the 12 GB GPU and it writes
+# ~7 tok/s; at 8192, 92% and ~13.5 tok/s (AI-1, 2026-12-01). With its own
+# sampling at 8192: 45/59, tools 13/14 - weaker than qwen3.6, and slow.
+qwen3.8-27b-uncensored:iq3_xxs:
+  num_ctx: 8192
+  temperature: model
