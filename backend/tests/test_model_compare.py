@@ -109,3 +109,16 @@ def test_placement_refused_or_recorded():
         with pytest.raises(SystemExit, match="only"):
             run.check_placement(backend, client)
         assert run.check_placement(backend, client, allow_cpu=True) == 0.75
+
+
+def test_model_sampling_leaves_temperature_to_the_modelfile():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content)["options"])
+        return httpx.Response(200, json={"message": {"content": "x"}, "eval_count": 1})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        run.Ollama("m", 8192, base="http://x").chat(client, [])
+        run.Ollama("m", 8192, base="http://x", sampling="model").chat(client, [])
+    assert seen[0]["temperature"] == 0 and "temperature" not in seen[1]

@@ -75,14 +75,18 @@ class Reply:
 
 
 class Ollama:
-    def __init__(self, tag: str, num_ctx: int, base: str = OLLAMA):
+    def __init__(self, tag: str, num_ctx: int, base: str = OLLAMA, sampling: str = "greedy"):
         self.tag, self.num_ctx, self.base = tag, num_ctx, base
-        self.label = tag
+        # "greedy": temperature 0, as the app ran until 1.13.1; "model": the
+        # Modelfile's own sampling (Qwen3.x: temp 1, top_k 20, top_p 0.95).
+        self.sampling = sampling
+        self.label = tag if sampling == "greedy" else f"{tag} ({sampling} sampling)"
 
     def chat(self, client, messages, *, tools=None, max_tokens=512) -> Reply:
         body = {"model": self.tag, "messages": messages, "stream": False, "think": False,
                 "keep_alive": "30m",
-                "options": {"temperature": 0, "num_ctx": self.num_ctx, "num_predict": max_tokens}}
+                "options": {"num_ctx": self.num_ctx, "num_predict": max_tokens,
+                            **({"temperature": 0} if self.sampling == "greedy" else {})}}
         if tools:
             body["tools"] = tools
         started = time.monotonic()
@@ -184,10 +188,10 @@ def check_placement(backend, client, allow_cpu: bool = False) -> float | None:
     return None
 
 
-def backend_from(spec: str, num_ctx: int):
+def backend_from(spec: str, num_ctx: int, sampling: str = "greedy"):
     kind, _, rest = spec.partition(":")
     if kind == "ollama":
-        return Ollama(rest, num_ctx)
+        return Ollama(rest, num_ctx, sampling=sampling)
     if kind == "openai":
         base, _, model = rest.partition("#")
         if not model:
@@ -410,6 +414,8 @@ def main(argv=None) -> None:
     parser.add_argument("--long", default="", help="extra prompt sizes, e.g. 16000,30000")
     parser.add_argument("--limit", type=int, default=0, help="only the first N questions")
     parser.add_argument("--timeout", type=float, default=900)
+    parser.add_argument("--sampling", choices=["greedy", "model"], default="greedy",
+                        help="Ollama: temperature 0, or the Modelfile's own sampling")
     parser.add_argument("--allow-cpu", action="store_true",
                         help="measure an Ollama model even if part of it is on the CPU")
     parser.add_argument("--report", nargs="+", metavar="RESULTS.jsonl[=LABEL]")
@@ -427,7 +433,7 @@ def main(argv=None) -> None:
     summaries = []
     with httpx.Client(timeout=args.timeout) as client:
         for spec in args.backend:
-            backend = backend_from(spec, args.num_ctx)
+            backend = backend_from(spec, args.num_ctx, args.sampling)
             print(f"== {backend.label}", file=sys.stderr, flush=True)
             rows = []
             if "speed" in parts:
