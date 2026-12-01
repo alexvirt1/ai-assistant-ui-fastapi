@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-01
+
 **Fixed: a chat could fail after minutes with "no user query found in messages".** Seen with
 `qwen3.8-27b-uncensored`: the model called the same tool with the same arguments 23 times in one
 answer, each round adding ~500 tokens, until the conversation filled the model's context. Ollama
