@@ -13,7 +13,11 @@ in a chat would cache chunks under two models.
 import asyncio
 from dataclasses import asdict, dataclass
 
-from . import ollama, registry
+import logging
+
+from . import ollama, registry, selection_store
+
+logger = logging.getLogger(__name__)
 
 # None means "the default role", so a change to OLLAMA_MODEL or models.yaml is
 # picked up rather than shadowed by a stale copy of the old tag.
@@ -125,6 +129,7 @@ async def select(name: str) -> str:
         raise ModelSelectionError("No model was named.")
     if name.lower() == "default":
         reset()
+        await selection_store.save(None)
         return current_tag()
 
     available = await ollama.list_available()
@@ -150,4 +155,25 @@ async def select(name: str) -> str:
     # Stored as None when it is the default, so the selection keeps following
     # the default role rather than pinning today's copy of it.
     _selected = None if tag == default_tag() else tag
+    await selection_store.save(_selected)
     return tag
+
+
+async def restore() -> str | None:
+    """At startup: the model chosen before the restart, if the VM still has it.
+
+    Kept while the VM is unreachable (it may only be starting); dropped, with a
+    warning, when the VM is up and no longer serves it.
+    """
+    global _selected
+    saved = await selection_store.load()
+    if not saved:
+        return None
+    available = await ollama.list_available()
+    if available and saved not in available:
+        logger.warning("the saved chat model %s is no longer on the Ollama VM; using the "
+                       "default %s", saved, default_tag())
+        return None
+    _selected = None if saved == default_tag() else saved
+    logger.info("chat model restored after restart: %s", current_tag())
+    return saved
