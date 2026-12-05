@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+**Fixed: the chosen chat model was forgotten on every restart.** The choice lived in memory only, so
+when an automatic update restarted the backend (seen 2026-12-04 at 06:43), the chat silently went
+back to the default model for the rest of the day. It is now saved in Postgres (`app_settings`) and
+restored at startup; a saved model the Ollama VM no longer has is skipped with a warning.
+
+**Upgrading.** The backend creates the `app_settings` table on start. Restart the backend.
+
 ## [1.13.1] - 2026-12-01
 
 **Fixed: a chat could fail after minutes with "no user query found in messages".** Seen with
