@@ -37,6 +37,8 @@ from .documents.routes import router as documents_router
 from .cloud import usage as cloud_usage
 from .cloud.routes import router as cloud_router
 from .images import store as image_store
+from .models import selection as model_selection
+from .models import selection_store
 from .references import store as reference_store
 from .references.routes import router as references_router
 from .images.routes import router as images_router
@@ -97,6 +99,9 @@ async def lifespan(app: FastAPI):
     await image_store.setup()
     await reference_store.setup()
     await cloud_usage.setup()
+    # The chat model chosen before this restart (models/selection_store.py).
+    await selection_store.setup()
+    await model_selection.restore()
 
     add_langgraph_route(app, graph, "/api/chat")
     # Registered here rather than at import: the history endpoint reads the
