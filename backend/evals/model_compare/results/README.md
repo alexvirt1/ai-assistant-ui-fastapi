@@ -25,6 +25,21 @@ Greedy, it missed only the plain image request. The harness doesn't keep the tex
 
 Each line is one run of 59 questions, so differences of 2–3 answers are within noise.
 
+**Follow-up on the tool misses** (03:29–03:32 UTC, tool cases only, reply text kept):
+
+| Qwen4 sampling | Tool cases right |
+|---|---:|
+| Modelfile, presence_penalty 0, min_p 0 (2 runs) | 23/28 |
+| Modelfile as set (presence_penalty 1.5, min_p 0.01) | 11/14 (9/14 in the first run) |
+| greedy (first run) | 13/14 |
+
+**Parsing is not the problem.** Of the 8 misses, 7 had no tool-call text at all: the model answered as if it had used the tool.
+- **Images:** "Here is a watercolour illustration of a lighthouse at dusk…", with no image made.
+- **Time:** "Сейчас 03:10 в Берлине" ("It's 03:10 in Berlin"), a time it made up.
+- **Documents:** it invented a chapter and page of a document it never searched.
+
+One Russian image request wrote the call as plain JSON in the text, which Ollama doesn't parse. A presence penalty of 0 helps a little, but the model still invents tool results about one time in six. qwen3.6 got 14/14 in every run.
+
 
 ## Greedy vs the Modelfile's sampling (2026-12-01)
 
