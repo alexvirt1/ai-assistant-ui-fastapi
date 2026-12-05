@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.13.2] - 2026-12-05
+
 **Fixed: the chosen chat model was forgotten on every restart.** The choice lived in memory only, so
 when an automatic update restarted the backend (seen 2026-12-04 at 06:43), the chat silently went
 back to the default model for the rest of the day. It is now saved in Postgres (`app_settings`) and
