@@ -75,18 +75,24 @@ class Reply:
 
 
 class Ollama:
-    def __init__(self, tag: str, num_ctx: int, base: str = OLLAMA, sampling: str = "greedy"):
+    def __init__(self, tag: str, num_ctx: int, base: str = OLLAMA, sampling: str = "greedy",
+                 options: dict | None = None):
         self.tag, self.num_ctx, self.base = tag, num_ctx, base
+        # Extra Ollama options, e.g. presence_penalty=0 (--option, repeatable).
+        self.options = options or {}
         # "greedy": temperature 0, as the app ran until 1.13.1; "model": the
         # Modelfile's own sampling (Qwen3.x: temp 1, top_k 20, top_p 0.95).
         self.sampling = sampling
         self.label = tag if sampling == "greedy" else f"{tag} ({sampling} sampling)"
+        if self.options:
+            self.label += " " + ",".join(f"{k}={v}" for k, v in sorted(self.options.items()))
 
     def chat(self, client, messages, *, tools=None, max_tokens=512) -> Reply:
         body = {"model": self.tag, "messages": messages, "stream": False, "think": False,
                 "keep_alive": "30m",
                 "options": {"num_ctx": self.num_ctx, "num_predict": max_tokens,
-                            **({"temperature": 0} if self.sampling == "greedy" else {})}}
+                            **({"temperature": 0} if self.sampling == "greedy" else {}),
+                            **self.options}}
         if tools:
             body["tools"] = tools
         started = time.monotonic()
@@ -188,10 +194,10 @@ def check_placement(backend, client, allow_cpu: bool = False) -> float | None:
     return None
 
 
-def backend_from(spec: str, num_ctx: int, sampling: str = "greedy"):
+def backend_from(spec: str, num_ctx: int, sampling: str = "greedy", options: dict | None = None):
     kind, _, rest = spec.partition(":")
     if kind == "ollama":
-        return Ollama(rest, num_ctx, sampling=sampling)
+        return Ollama(rest, num_ctx, sampling=sampling, options=options)
     if kind == "openai":
         base, _, model = rest.partition("#")
         if not model:
@@ -345,7 +351,10 @@ def run_tools(backend, client) -> list[dict]:
         rows.append({"part": "tools", "id": case.id, "expect": case.expect,
                      "called": [c["name"] for c in reply.tool_calls],
                      "arguments": [c["arguments"] for c in reply.tool_calls],
-                     "right_tool": right_tool, "right_args": right_args, "seconds": reply.seconds})
+                     "right_tool": right_tool, "right_args": right_args, "seconds": reply.seconds,
+                     # Kept to tell a model that answered directly from a tool
+                     # call written in a form the server did not parse.
+                     "reply_text": reply.text[:600]})
     return rows
 
 
@@ -414,6 +423,9 @@ def main(argv=None) -> None:
     parser.add_argument("--long", default="", help="extra prompt sizes, e.g. 16000,30000")
     parser.add_argument("--limit", type=int, default=0, help="only the first N questions")
     parser.add_argument("--timeout", type=float, default=900)
+    parser.add_argument("--option", action="append", default=[], metavar="KEY=VALUE",
+                        help="extra Ollama option, e.g. presence_penalty=0 (repeatable)")
+    parser.add_argument("--tool-repeat", type=int, default=1, help="runs of the tool cases")
     parser.add_argument("--sampling", choices=["greedy", "model"], default="greedy",
                         help="Ollama: temperature 0, or the Modelfile's own sampling")
     parser.add_argument("--allow-cpu", action="store_true",
@@ -433,7 +445,11 @@ def main(argv=None) -> None:
     summaries = []
     with httpx.Client(timeout=args.timeout) as client:
         for spec in args.backend:
-            backend = backend_from(spec, args.num_ctx, args.sampling)
+            options = {}
+            for item in args.option:
+                key, _, value = item.partition("=")
+                options[key] = float(value) if value.replace(".", "", 1).lstrip("-").isdigit() else value
+            backend = backend_from(spec, args.num_ctx, args.sampling, options)
             print(f"== {backend.label}", file=sys.stderr, flush=True)
             rows = []
             if "speed" in parts:
@@ -441,7 +457,8 @@ def main(argv=None) -> None:
             if "answers" in parts:
                 rows += run_answers(backend, client, args.limit)
             if "tools" in parts:
-                rows += run_tools(backend, client)
+                for _ in range(args.tool_repeat):
+                    rows += run_tools(backend, client)
             stamp = datetime.now().strftime("%Y%m%d-%H%M")
             safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in backend.label)
             path = RESULTS / f"{safe}-{stamp}.jsonl"
