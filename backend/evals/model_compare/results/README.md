@@ -1,5 +1,31 @@
 # Model comparison results
 
+## Qwen4 35B-A3B against the earlier models (2026-12-05)
+
+`qwen4:35b-a3b-ud-iq1_m` is Unsloth's UD-IQ1_M build on Ollama 0.40.21. Its 11 GB engram table stays memory-mapped on the CPU, and all 42 layers run on the GPU (10.3 GB at num_ctx 8192, 100%). The run used a reserved window, 03:18–03:28 UTC, num_ctx 8192, and the same 59 questions and 14 tool cases as the other models.
+
+| Model | Sampling | Questions | Easy / hard | Hit the cap | Tools (call / args) | Write tok/s | Read tok/s (2K / 6K) |
+|---|---|---:|---|---:|---|---:|---:|
+| qwen3:8b | greedy | 38/59 | 21/26, 17/33 | 0 | 14/14, 13/14 | 57 | 1,993 / 2,652 |
+| qwen3.6 35B-A3B | greedy | 47/59 | 25/26, 22/33 | 4 | 14/14, 14/14 | 55 | 1,350 / 1,831 |
+| qwen3.6 35B-A3B | Modelfile | 49/59 | 26/26, 23/33 | 5 | 14/14, 14/14 | 56 | 1,358 / 1,835 |
+| qwen3.8 27B | greedy | 48/59 | 26/26, 22/33 | 11 | 14/14, 14/14 | 20 | 488 / 659 |
+| qwen3.8 27B uncensored (92% on the GPU) | Modelfile | 45/59 | 26/26, 19/33 | 13 | 13/14, 12/14 | ~13 | – |
+| **qwen4 35B-A3B** | Modelfile | 49/59 | 25/26, 24/33 | 1 | **9/14**, 9/14 | 52 | 1,088 / 1,548 |
+| **qwen4 35B-A3B** | greedy | **53/59** | 26/26, 27/33 | 3 | 13/14, 13/14 | – | – |
+
+By category (qwen3:8b / qwen3.6 Modelfile / qwen4 greedy): arithmetic 6/6/9 of 12, dates 2/6/7 of 8, code 7/10/9 of 11, letters 4/7/7 of 7, word problems 6/5/6 of 6, logic 5/6/6 of 6.
+
+**Qwen4's tool misses:** with its own sampling it called no tool in 5 cases:
+- the F1 news search;
+- both document questions;
+- the wide image and the Russian image.
+
+Greedy, it missed only the plain image request. The harness doesn't keep the text of those replies, so it can't tell whether the model chose to answer directly or wrote a tool call Ollama didn't parse. That needs checking before Qwen4 is used in the chat.
+
+Each line is one run of 59 questions, so differences of 2–3 answers are within noise.
+
+
 ## Greedy vs the Modelfile's sampling (2026-12-01)
 
 The app sent temperature 0 until 1.13.1. The Qwen3.x Modelfiles ask for temperature 1, top_k 20 and top_p 0.95; qwen3.6 also sets presence_penalty 1.5. Run in a reserved window, 22:26–23:00 UTC.
