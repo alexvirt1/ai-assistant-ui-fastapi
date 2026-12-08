@@ -134,3 +134,28 @@ The app's model, through Ollama on AI-1 (RTX 3060 12 GB). Settings:
 - The first attempt was stopped: ComfyUI still held a model, and qwen3:8b loaded only 3.3 of its 6.0 GB on the GPU. The harness now refuses to measure a model that isn't fully on the GPU.
 
 **Not compared:** Qwen3.8-Flash-Next on PolyStrata (from the 8rapid-strata repo). PolyStrata's ready-made engine needs AVX2, and AI-1's Xeon E5-4657L v2 has only AVX. The experimental AVX build is compiled on the machine, and PolyStrata measured it at 11–17 tok/s even on a Ryzen 5 7600, with slower expected on an old Xeon.
+
+## CPU only (2026-12-08): qwen3.6 as the fallback during AI-1's GPU reservations
+
+During an AI-1 reservation the chat cannot use the GPU, and the app's fallback (`RESERVED_GPU_CHAT`) is
+"busy", or qwen3:8b on the CPU. This window measured whether qwen3.6 (35B with about 3B active per token)
+is faster on the CPU than the dense 8B. Settings: `--allow-cpu --parts speed --repeat 1 --option num_gpu=0
+--option num_thread=N`, num_ctx 8192, under an ai-2 reservation agreed with the AI-1 agent. AI-1 has
+8 vCPUs (Xeon E5-4657L v2: AVX, no AVX2/FMA) and nothing else was running.
+
+| Model, threads | Writing (tok/s) | Reading ~2K (tok/s) | Reading ~6K (tok/s) |
+|---|---:|---:|---:|
+| qwen3.6-ud:35b-a3b-iq2_m, 8 | 7.4 | 26.4 | 22.4 |
+| qwen3.6-ud:35b-a3b-iq2_m, 6 | 5.8 | 17.3 | 16.9 |
+| qwen3.6-ud:35b-a3b-iq2_m, 4 | 5.8 | 14.1 | 12.5 |
+| qwen3:8b, 6 | – | – | under 7 (the 6K read hit the 900 s timeout) |
+
+- qwen3.6 on the CPU is faster than qwen3:8b on the CPU (earlier measurement: about 3.7 tok/s writing),
+  and reading speed still grows with threads at 8, so more vCPUs would help this path.
+- It is still slow for the app: a chat turn first sends about 5.8K tokens of system prompt and tool
+  definitions, which takes about 4 minutes at these reading speeds. "busy" stays the right default.
+- One run per setting: treat the numbers as ±10%.
+
+The earlier "Not compared" note on PolyStrata is out of date: Strata (github.com/Niko1221/Strata) has an
+experimental `-DSTRATA_ISA_FLOOR=avx` build for Sandy/Ivy Bridge. The AI-1 agent builds it on AI-1 with
+Alex's approval (2026-12-08); its Qwen4-35B-A3B "Compact" pack (11.49 GB) is made for 12 GiB cards.
