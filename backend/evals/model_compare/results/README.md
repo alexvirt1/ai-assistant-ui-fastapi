@@ -159,3 +159,29 @@ is faster on the CPU than the dense 8B. Settings: `--allow-cpu --parts speed --r
 The earlier "Not compared" note on PolyStrata is out of date: Strata (github.com/Niko1221/Strata) has an
 experimental `-DSTRATA_ISA_FLOOR=avx` build for Sandy/Ivy Bridge. The AI-1 agent builds it on AI-1 with
 Alex's approval (2026-12-08); its Qwen4-35B-A3B "Compact" pack (11.49 GB) is made for 12 GiB cards.
+
+## Qwen4-35B-A3B "Compact" on Strata (2026-12-08)
+
+Strata (github.com/Niko1221/Strata, 7f7dda3), built by the AI-1 agent on AI-1 with the experimental
+`STRATA_ISA_FLOOR=avx` floor (AI-1's Xeon has AVX, no AVX2/FMA), CUDA 13.2, sm_86. The Compact pack with
+PLE-Q4, ctx 24576, KV int8, MTP drafter on; 88.9% of the experts on the RTX 3060, 11.1% in RAM (~11.3 GB
+VRAM). Backend `openai:http://192.168.87.160:8181/v1#qwen4-35b-a3b-compact`, temperature 0, thinking off
+through `chat_template_kwargs.enable_thinking=false`. A check showed 0 reasoning tokens, also on a runaway
+question, and adding `reasoning_effort: "off"` changed nothing.
+
+| Measure | qwen3.6 IQ2_M, Ollama | Qwen4 UD-IQ1_M, Ollama | Qwen4 Compact, Strata |
+|---|---:|---:|---:|
+| Writing (tok/s) | 55.4 | 52 | 55.0 |
+| Reading ~2K / ~6K / ~16K (tok/s) | 1,350 / 1,830 / – | 1,088 / 1,548 / – | 878 / 870 / 863 |
+| Graded questions | 47/59 | 53/59 | 45/59 |
+| Ran past the 700-token limit | 4 | 3 | 7 |
+| Tool chosen / arguments right | 14/14, 14/14 | 13/14, 13/14 | 28/28, 28/28 (two passes) |
+
+- Speed: Strata writes as fast as Ollama on this card and reads at about half Ollama's speed. Its
+  reading stays flat up to 16K tokens.
+- Tools: perfect over two passes, and no invented tool results at temperature 0.
+- Questions: 8 questions differ from Qwen4 IQ1_M on Ollama, and Strata loses all 8. They are arithmetic
+  and dates: 3 ran out of tokens while working long-hand in the visible reply, and 5 have a near-miss
+  number (2696 for 2686, 161607342928 for 161607302928, 6666 for 6677) or a wrong weekday. The cause is not
+  known; the engine's precision on this build, the Q4 per-layer-embedding table and the MTP verify step are
+  candidates, not findings.
