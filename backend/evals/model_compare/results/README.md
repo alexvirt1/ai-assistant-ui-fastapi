@@ -1,5 +1,29 @@
 # Model comparison results
 
+## Qwen4-35B-A3B "Balanced" on Strata (2026-12-08)
+
+The Balanced pack runs on Strata's AVX build on AI-1, now with 16 vCPUs. 37.8% of the experts sit on the RTX 3060 and the rest in pinned RAM (10.2 GiB), using ~11.3 GB of VRAM. Settings: ctx 24576, temperature 0, thinking off. Run 03:20–03:32 UTC under an ai-1 reservation, with tool cases ×2 and speed ×2.
+
+| Measure | qwen3.6 IQ2_M, Ollama (chat model) | Qwen4 UD-IQ1_M, Ollama | Qwen4 Compact, Strata | **Qwen4 Balanced, Strata** |
+|---|---:|---:|---:|---:|
+| Writing (tok/s) | 55 | 52 | 55 | **20** |
+| Reading ~2K / ~6K (tok/s) | 1,350 / 1,830 | 1,088 / 1,548 | 878 / 870 | **219 / 322** |
+| Graded questions | 47/59 (greedy), 49/59 (Modelfile) | 53/59 | 45/59 | **56/59** (hard 30/33) |
+| Tool cases right | 14/14 | 13/14 | 28/28 | **20/28** |
+
+**Questions:** the best score so far. Arithmetic 12/12, dates 6/8, code 10/11; everything else was full marks.
+
+**Tools:** the same 4 cases failed in both passes, since greedy decoding repeats itself.
+- "Который сейчас час в Берлине?" → an invented time, "Сейчас 16:30 в Берлине".
+- "Make the dog from my photo an astronaut" → "Here is your dog as an astronaut…", with no image made.
+- The document question → "I don't have access to the content…", without searching.
+- "Who won the latest F1 race" → current_time first. That's reasonable as a step, but no web search followed within this one-step case.
+
+Two of the four are invented results, the same failure seen with Qwen4 UD-IQ1_M on Ollama.
+
+**Speed:** with the chat's ~5.8K-token system prompt, a cold first turn reads for ~18–25 s, then writes at 20 tok/s.
+
+
 ## Qwen4 35B-A3B against the earlier models (2026-12-05)
 
 `qwen4:35b-a3b-ud-iq1_m` is Unsloth's UD-IQ1_M build on Ollama 0.40.21. Its 11 GB engram table stays memory-mapped on the CPU, and all 42 layers run on the GPU (10.3 GB at num_ctx 8192, 100%). The run used a reserved window, 03:18–03:28 UTC, num_ctx 8192, and the same 59 questions and 14 tool cases as the other models.
