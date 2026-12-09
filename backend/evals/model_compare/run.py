@@ -60,6 +60,9 @@ class Reply:
     prompt_seconds: float | None = None   # exact, where the server reports it
     output_seconds: float | None = None
     stopped_at_limit: bool = False
+    # Reasoning the server returned separately (Ollama's message.thinking). A
+    # model that thinks although asked not to can spend its whole budget here.
+    thinking: str = ""
 
     @property
     def write_rate(self) -> float | None:
@@ -104,6 +107,7 @@ class Ollama:
                  for c in message.get("tool_calls") or []]
         ns = 1e9
         return Reply(text=message.get("content", ""), tool_calls=calls,
+                     thinking=message.get("thinking") or "",
                      prompt_tokens=data.get("prompt_eval_count", 0),
                      output_tokens=data.get("eval_count", 0),
                      seconds=time.monotonic() - started,
@@ -261,7 +265,7 @@ def run_answers(backend, client, limit: int) -> list[dict]:
         rows.append({"part": "answers", "id": case.id, "category": case.category,
                      "difficulty": case.difficulty, "answer": answer, "expected": case.answer,
                      "correct": grade(case, answer), "seconds": reply.seconds,
-                     "ran_away": reply.stopped_at_limit})
+                     "ran_away": reply.stopped_at_limit, "thinking_chars": len(reply.thinking)})
     return rows
 
 
@@ -354,7 +358,8 @@ def run_tools(backend, client) -> list[dict]:
                      "right_tool": right_tool, "right_args": right_args, "seconds": reply.seconds,
                      # Kept to tell a model that answered directly from a tool
                      # call written in a form the server did not parse.
-                     "reply_text": reply.text[:600]})
+                     "reply_text": reply.text[:600], "thinking_chars": len(reply.thinking),
+                     "stopped_at_limit": reply.stopped_at_limit})
     return rows
 
 
@@ -382,6 +387,9 @@ def summarise(label: str, rows: list[dict]) -> dict:
         for level in ("easy", "hard"):
             part = [r for r in answers if r["difficulty"] == level]
             out[f"answers_{level}"] = f'{sum(r["correct"] for r in part)}/{len(part)}'
+    thought = [r for r in rows if r.get("thinking_chars")]
+    if thought:
+        out["replies_with_thinking"] = len(thought)
     tools = [r for r in rows if r["part"] == "tools"]
     if tools:
         out["tools_right"] = f'{sum(r["right_tool"] for r in tools)}/{len(tools)}'
