@@ -1,5 +1,30 @@
 # Model comparison results
 
+## DeepSeek-R1 14B, community tool-calling build (2026-12-09)
+
+The model is `MFDoom/deepseek-r1-tool-calling:14b`: R1 distilled into Qwen2.5-14B, Q4_K_M, with an unofficial tool template. The official `deepseek-r1:14b` has no tools capability in Ollama. Run on Ollama 0.40.21 at num_ctx 8192, 100% on the GPU (9.5 GB), greedy (its Modelfile also sets temperature 0), think:false. Reserved window 23:18–23:42 UTC.
+
+| Measure | DeepSeek-R1 14B (tool build) | qwen3.6 (chat model) |
+|---|---:|---:|
+| Writing (tok/s) | 33.7 | 55 |
+| Reading 2K / 6K (tok/s) | 1,057 / 1,339 | 1,350 / 1,830 |
+| Graded questions | **30/59** (hard 12/33) | 47–49/59 |
+| Hit the 700-token cap | **28** | 4–5 |
+| Tool cases right | **8/28**, and those 8 are the no-tool cases | 14/14 |
+
+**Thinking despite think:false:** every reply (87 of 87) came back with a separate thinking block of ~600–2,100 characters. 23 of the 28 tool replies ran out of tokens while thinking.
+
+**No tool calls:** it never called a tool, not even once.
+
+**Invented results:**
+- "Текущее время в Берлине: 12:00" (an invented time);
+- "The most recent Formula 1 race winner is Max Verstappen" (no search made);
+- a summary of a document it never opened;
+- "I can't draw directly".
+
+**Verdict:** not usable as the chat model, and not close.
+
+
 ## Qwen4-35B-A3B "Balanced" on Strata (2026-12-08)
 
 The Balanced pack runs on Strata's AVX build on AI-1, now with 16 vCPUs. 37.8% of the experts sit on the RTX 3060 and the rest in pinned RAM (10.2 GiB), using ~11.3 GB of VRAM. Settings: ctx 24576, temperature 0, thinking off. Run 03:20–03:32 UTC under an ai-1 reservation, with tool cases ×2 and speed ×2.
