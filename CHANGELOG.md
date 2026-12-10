@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-10
+
 **Added: Kimi K3.1 Pro as a second cloud model.** A chat in Cloud mode now picks which cloud model
 answers: Claude Sonnet 5.5 or Kimi K3.1 Pro (Moonshot's API, `MOONSHOT_API_KEY`). The choice is
 saved per chat. Auto mode still proposes the default (the first entry in `cloud_models.yaml`).
