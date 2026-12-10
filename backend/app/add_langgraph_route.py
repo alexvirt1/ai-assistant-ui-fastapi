@@ -59,7 +59,10 @@ class LanguageModelToolCallPart(BaseModel):
     type: Literal["tool-call"]
     toolCallId: str
     toolName: str
-    args: Any
+    # Optional: a call streamed with no argument text (the cloud_answer badge,
+    # or a tool that takes no arguments) comes back from the browser without
+    # `args`, and requiring it rejected the user's next message with a 422.
+    args: Any = None
     providerMetadata: Optional[Any] = None
 
 
@@ -140,7 +143,7 @@ def convert_to_langchain_messages(
                 {
                     "id": p.toolCallId,
                     "name": p.toolName,
-                    "args": p.args,
+                    "args": p.args if p.args is not None else {},
                 }
                 for p in msg.content
                 if isinstance(p, LanguageModelToolCallPart)
@@ -263,6 +266,9 @@ async def record_cloud_turn(controller, route: dict, thread_id: str, user_id: st
     except Exception:
         logger.exception("could not record cloud usage for %s", thread_id)
     badge = await controller.add_tool_call("cloud_answer", f"cloud-{uuid4().hex[:12]}")
+    # Without argument text the browser keeps the call without `args` and
+    # sends it back that way with the next message.
+    badge.append_args_text("{}")
     badge.set_result(json.dumps({"model": spec.label if spec else route.get("cloud_label"),
                                  "input_tokens": tokens["input"],
                                  "output_tokens": tokens["output"], "cost_usd": round(cost, 4)}))
