@@ -1,6 +1,9 @@
 # Cloud models the chat can hand a turn over to (hybrid mode).
 #
 # An entry is offered only when its API key variable is set in backend/.env.
+# provider: anthropic (Claude) or openai_compatible (any Chat Completions API at
+# base_url). The first available entry is the default (or CLOUD_MODEL); a chat
+# in Cloud mode can pick any of them.
 # Prices are per million tokens, for the usage log and the monthly budget
 # (CLOUD_BUDGET_USD); keep them in step with the provider's price list.
 - name: claude-sonnet
@@ -11,3 +14,19 @@
   effort: medium
   max_tokens: 8000
   price_per_mtok: {input: 2.00, output: 10.00}
+
+# Kimi K3.1 Pro on Moonshot's OpenAI-compatible API (platform.kimi.ai). It
+# always thinks; reasoning_effort low keeps chat turns quick. Temperature and
+# top_p are fixed by Moonshot and any other value is an error, so none is sent.
+# Prices from Moonshot's homepage, 2026-12-10: check them in the console.
+- name: kimi-k3.1-pro
+  label: Kimi K3.1 Pro
+  provider: openai_compatible
+  base_url: https://api.moonshot.ai/v1
+  model: kimi-k3.1-pro
+  api_key_env: MOONSHOT_API_KEY
+  reasoning_effort: low
+  fixed_sampling: true
+  max_tokens: 8000
+  price_per_mtok: {input: 2.00, output: 10.00, cached_input: 0.20}
+  privacy_note: Moonshot's privacy policy allows training on what you send.

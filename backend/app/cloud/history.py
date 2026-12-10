@@ -63,8 +63,10 @@ def cloud_view(messages: list[BaseMessage]) -> list[BaseMessage]:
 
 
 def is_cloud_message(message: BaseMessage) -> bool:
+    from .models import is_cloud_answer  # models imports nothing from here; kept local anyway
+
     return isinstance(message, AIMessage) and (
-        (message.response_metadata or {}).get("model_provider") == "anthropic"
+        is_cloud_answer(message.response_metadata)
         or str((message.response_metadata or {}).get("model_name", "")).startswith("claude")
         or str((message.response_metadata or {}).get("model", "")).startswith("claude")
     )

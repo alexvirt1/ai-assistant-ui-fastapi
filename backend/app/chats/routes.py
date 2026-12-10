@@ -45,6 +45,8 @@ class ChatSummary(BaseModel):
     # Hybrid mode: "local", "auto" or "cloud", and whether documents may be sent.
     mode: str = "local"
     allowCloudDocuments: bool = False
+    # Cloud model for Cloud mode (cloud_models.yaml name); None = the default.
+    cloudModel: str | None = None
 
     @classmethod
     def of(cls, thread: chat_store.ChatThread) -> "ChatSummary":
@@ -58,6 +60,7 @@ class ChatSummary(BaseModel):
             updatedAt=thread.updated_at.isoformat(),
             mode=thread.cloud_mode,
             allowCloudDocuments=thread.cloud_documents,
+            cloudModel=thread.cloud_model,
         )
 
 
@@ -66,6 +69,8 @@ class ChatUpdate(BaseModel):
     archived: bool | None = None
     mode: Literal["local", "auto", "cloud"] | None = None
     allowCloudDocuments: bool | None = None
+    # "" goes back to the default cloud model.
+    cloudModel: str | None = None
 
 
 # A chat's diagrams drawn at print resolution are 20-300 KB each; these caps
@@ -248,6 +253,7 @@ def make_chats_router(graph, checkpointer=None) -> APIRouter:
         thread = await chat_store.update_thread(
             thread_id, user_id, title=update.title, archived=update.archived,
             cloud_mode=update.mode, cloud_documents=update.allowCloudDocuments,
+            cloud_model=update.cloudModel,
         )
         if thread is None:
             raise HTTPException(status_code=404, detail="No such chat")
