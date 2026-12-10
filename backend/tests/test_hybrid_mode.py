@@ -259,6 +259,12 @@ async def test_cloud_turn_streams_text_tools_and_badge(routing, monkeypatch):
                  and json.loads(ln[2:])["toolCallId"].startswith("cloud-"))
     assert badge == {"model": "Claude Sonnet 5.5", "input_tokens": 2500, "output_tokens": 50,
                      "cost_usd": round((2500 * 2 + 50 * 10) / 1e6, 4)}
+    # The badge carries "{}" as its arguments: without any, the browser kept
+    # the call without `args` and the next message was rejected (422).
+    badge_id = next(json.loads(ln[2:])["toolCallId"] for ln in lines if ln.startswith("b:")
+                    and "cloud_answer" in ln)
+    assert "".join(json.loads(ln[2:])["argsTextDelta"] for ln in lines if ln.startswith("c:")
+                   and json.loads(ln[2:])["toolCallId"] == badge_id) == "{}"
     assert recorded and recorded[0]["input_tokens"] == 2500 and recorded[0]["model"] == "claude-sonnet-5-5"
     assert graph.config["configurable"]["answer_with"] == "cloud"
 
@@ -433,3 +439,20 @@ async def test_route_passes_reference_photos(routing, monkeypatch, mode, docs, e
         assert max(shown.size) == route_mod.CLOUD_IMAGE_SIDE   # scaled down for Claude
     else:
         assert not images
+
+
+# --- the message after a cloud answer ----------------------------------------
+
+def test_tool_call_without_args_is_accepted():
+    """What the browser sends back after a streamed cloud answer (seen 2026-12-10)."""
+    request = route_mod.ChatRequest(threadId="t1", messages=[
+        {"role": "user", "content": [{"type": "text", "text": "time?"}]},
+        {"role": "assistant", "content": [
+            {"type": "tool-call", "toolCallId": "c1", "toolName": "current_time"},
+            {"type": "text", "text": "noon"},
+            {"type": "tool-call", "toolCallId": "cloud-1", "toolName": "cloud_answer"},
+        ]},
+        {"role": "user", "content": [{"type": "text", "text": "thanks"}]},
+    ])
+    converted = route_mod.convert_to_langchain_messages(request.messages)
+    assert [c["args"] for c in converted[1].tool_calls] == [{}, {}]

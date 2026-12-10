@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-10
+
+**Fixed: a message sent right after a cloud answer could disappear.** The cost badge on a Claude or
+Kimi answer was streamed as a tool call without arguments. The browser kept it that way and sent it
+back with the next message, the backend rejected the whole request (422), and the page reloaded the
+chat without the message just typed. The message after a reload worked, so it happened on every
+other turn in Cloud mode.
+
+- The badge now carries empty arguments, and the backend accepts a tool call without them (also a
+  tool that takes no arguments, streamed with none).
+- A rejected request is logged with where it failed and why (never its content).
+
+**Upgrading.** Restart the backend.
+
 ## [1.14.0] - 2026-12-10
 
 **Added: Kimi K3.1 Pro as a second cloud model.** A chat in Cloud mode now picks which cloud model

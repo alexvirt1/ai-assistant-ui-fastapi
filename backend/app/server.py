@@ -3,7 +3,9 @@ import os
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
@@ -116,6 +118,23 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def log_rejected_request(request: Request, exc: RequestValidationError):
+    """Log why a request was rejected (422), then answer as FastAPI would.
+
+    Only where and what kind of error - never the input, which holds the
+    user's messages. A rejected chat request makes the browser drop the
+    message just sent, and without this line the log said only "422".
+    """
+    errors = exc.errors()
+    logging.getLogger(__name__).warning(
+        "rejected %s %s: %d validation error(s), first: %s",
+        request.method, request.url.path, len(errors),
+        "; ".join(f"{'.'.join(str(p) for p in e.get('loc', ()))} {e.get('type')}" for e in errors[:3]))
+    return await request_validation_exception_handler(request, exc)
+
 
 app.add_middleware(
     CORSMiddleware,
