@@ -13,16 +13,34 @@
 
 export type HybridMode = "local" | "auto" | "cloud";
 
+export type CloudModel = {
+  name: string;
+  label: string;
+  model: string;
+  provider?: string;
+  /** A data-use warning to show with the model, e.g. "may train on what you send". */
+  privacy_note?: string;
+};
+
 export type CloudStatus = {
   configured: boolean;
-  model: { name: string; label: string; model: string } | null;
+  /** The default: Auto mode escalates to it, Cloud mode uses it unless the chat picked another. */
+  model: CloudModel | null;
+  /** Every cloud model a chat may pick (older backends send only `model`). */
+  models?: CloudModel[];
   budget_usd: number;
   month_spent_usd: number | null;
 };
 
-type State = { mode: HybridMode; allowDocuments: boolean; escalateNext: boolean };
+type State = {
+  mode: HybridMode;
+  allowDocuments: boolean;
+  escalateNext: boolean;
+  /** The chat's cloud model for Cloud mode; null = the default. */
+  cloudModel: string | null;
+};
 
-let state: State = { mode: "local", allowDocuments: false, escalateNext: false };
+let state: State = { mode: "local", allowDocuments: false, escalateNext: false, cloudModel: null };
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -44,8 +62,19 @@ export function setHybrid(update: Partial<State>): void {
 }
 
 /** Reset for a chat being opened or started. */
-export function resetHybrid(mode: HybridMode = "local", allowDocuments = false): void {
-  setHybrid({ mode, allowDocuments, escalateNext: false });
+export function resetHybrid(
+  mode: HybridMode = "local",
+  allowDocuments = false,
+  cloudModel: string | null = null,
+): void {
+  setHybrid({ mode, allowDocuments, escalateNext: false, cloudModel });
+}
+
+/** The models a chat may pick, the default first if the list is missing. */
+export function cloudModels(status: CloudStatus | null): CloudModel[] {
+  if (!status?.configured) return [];
+  if (status.models?.length) return status.models;
+  return status.model ? [status.model] : [];
 }
 
 /**
@@ -62,6 +91,10 @@ export const requestFields = {
   get escalate() {
     return state.escalateNext;
   },
+  // Undefined (left out of the request) until the chat picks one.
+  get cloudModel() {
+    return state.cloudModel ?? undefined;
+  },
 };
 
 export async function fetchCloudStatus(signal?: AbortSignal): Promise<CloudStatus | null> {
@@ -76,12 +109,20 @@ export async function fetchCloudStatus(signal?: AbortSignal): Promise<CloudStatu
 /** A chat's stored mode; null for a chat the backend does not know yet. */
 export async function fetchChatHybrid(
   threadId: string,
-): Promise<{ mode: HybridMode; allowDocuments: boolean } | null> {
+): Promise<{ mode: HybridMode; allowDocuments: boolean; cloudModel: string | null } | null> {
   try {
     const response = await fetch(`/api/chats/${encodeURIComponent(threadId)}`);
     if (!response.ok) return null;
-    const chat = (await response.json()) as { mode?: HybridMode; allowCloudDocuments?: boolean };
-    return { mode: chat.mode ?? "local", allowDocuments: Boolean(chat.allowCloudDocuments) };
+    const chat = (await response.json()) as {
+      mode?: HybridMode;
+      allowCloudDocuments?: boolean;
+      cloudModel?: string | null;
+    };
+    return {
+      mode: chat.mode ?? "local",
+      allowDocuments: Boolean(chat.allowCloudDocuments),
+      cloudModel: chat.cloudModel ?? null,
+    };
   } catch {
     return null;
   }
@@ -90,7 +131,7 @@ export async function fetchChatHybrid(
 /** Store a chat's settings now; a chat not saved yet gets them with its first turn. */
 export async function saveChatHybrid(
   threadId: string,
-  settings: { mode?: HybridMode; allowDocuments?: boolean },
+  settings: { mode?: HybridMode; allowDocuments?: boolean; cloudModel?: string | null },
 ): Promise<void> {
   try {
     await fetch(`/api/chats/${encodeURIComponent(threadId)}`, {
@@ -101,6 +142,8 @@ export async function saveChatHybrid(
         ...(settings.allowDocuments !== undefined
           ? { allowCloudDocuments: settings.allowDocuments }
           : {}),
+        // "" goes back to the default cloud model.
+        ...(settings.cloudModel !== undefined ? { cloudModel: settings.cloudModel ?? "" } : {}),
       }),
     });
   } catch {

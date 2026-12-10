@@ -7,6 +7,7 @@ from uuid import uuid4
 from typing import Any, List, Literal, Optional, Union
 
 import anthropic
+import openai
 from PIL import Image
 from assistant_stream import RunController, create_run
 from assistant_stream.serialization import DataStreamResponse
@@ -186,6 +187,9 @@ class ChatRequest(BaseModel):
     mode: Optional[Literal["local", "auto", "cloud"]] = None
     allowCloudDocuments: Optional[bool] = None
     escalate: Optional[bool] = None
+    # Which cloud model answers in Cloud mode (cloud_models.yaml name); "" =
+    # the default. Stored on the thread like the mode.
+    cloudModel: Optional[str] = None
 
 
 # Seconds between heartbeats on a running turn's stream.
@@ -200,21 +204,26 @@ async def decide_route(request: "ChatRequest", thread_id: str, user_id: str) -> 
     when the request carries them.
     """
     mode, allow_documents = request.mode, request.allowCloudDocuments
+    chosen = request.cloudModel
     thread = None
     if chat_store.database_url():
         try:
-            if mode is not None or allow_documents is not None:
+            if mode is not None or allow_documents is not None or chosen is not None:
                 thread = await chat_store.update_thread(
-                    thread_id, user_id, cloud_mode=mode, cloud_documents=allow_documents)
+                    thread_id, user_id, cloud_mode=mode, cloud_documents=allow_documents,
+                    cloud_model=chosen)
             else:
                 thread = await chat_store.get_thread(thread_id, user_id)
         except Exception:
             logger.exception("could not read or store hybrid settings for %s", thread_id)
     if thread is not None:
-        mode, allow_documents = thread.cloud_mode, thread.cloud_documents
+        mode, allow_documents, chosen = thread.cloud_mode, thread.cloud_documents, thread.cloud_model
     mode, allow_documents = mode or "local", bool(allow_documents)
 
-    spec = cloud_models.default_model()
+    # Cloud mode: the chat's own cloud model if it still has a key, else the
+    # default. An Auto-mode escalation goes to the default, which is the model
+    # its approval card named (tools/builtin/escalate.py).
+    spec = cloud_models.for_chat(chosen) if mode == "cloud" else cloud_models.default_model()
     wants_cloud = mode == "cloud" or bool(request.escalate)
     route = {"answer_with": "local", "chat_mode": mode if spec else "local",
              "allow_documents": allow_documents}
@@ -231,10 +240,14 @@ async def decide_route(request: "ChatRequest", thread_id: str, user_id: str) -> 
 
 
 def is_streamed_delta(msg, metadata: dict) -> bool:
-    """Whether a streamed message is a delta from a cloud model (Claude)."""
+    """Whether a streamed message is a delta from a cloud model (Claude, Kimi).
+
+    Cloud models stream real deltas; the local Ollama path does not, so its
+    messages are de-duplicated against what was already shown instead.
+    """
     return isinstance(msg, AIMessageChunk) and (
-        (metadata or {}).get("ls_provider") == "anthropic"
-        or (msg.response_metadata or {}).get("model_provider") == "anthropic"
+        (metadata or {}).get("ls_provider") in ("anthropic", "openai")
+        or cloud_models.is_cloud_answer(msg.response_metadata)
     )
 
 
@@ -242,7 +255,7 @@ async def record_cloud_turn(controller, route: dict, thread_id: str, user_id: st
                             tokens: dict) -> None:
     """Log a cloud answer's usage and show its badge (the cloud_answer card)."""
     spec = next((m for m in cloud_models.load_models() if m.name == route.get("cloud_model")), None)
-    cost = spec.cost(tokens["input"], tokens["output"]) if spec else 0.0
+    cost = spec.cost(tokens["input"], tokens["output"], tokens.get("cached", 0)) if spec else 0.0
     try:
         await cloud_usage.record(thread_id=thread_id, user_id=user_id,
                                  model=spec.model if spec else "?", input_tokens=tokens["input"],
@@ -288,11 +301,16 @@ def is_cloud_failure(exc: BaseException) -> bool:
     Not a malformed request (400): that would be a bug here, and hiding it
     behind a local answer would keep it from being seen.
     """
-    return isinstance(exc, anthropic.APIError) and not isinstance(exc, anthropic.BadRequestError)
+    if isinstance(exc, anthropic.APIError):
+        return not isinstance(exc, anthropic.BadRequestError)
+    # OpenAI-compatible providers (Kimi) raise the openai SDK's errors.
+    return isinstance(exc, openai.APIError) and not isinstance(exc, openai.BadRequestError)
 
 
-def cloud_failure_note(exc: BaseException) -> str:
+def cloud_failure_note(exc: BaseException, route: dict | None = None) -> str:
     """What the user is told before the local model answers instead."""
+    if isinstance(exc, openai.APIError):
+        return openai_failure_note(exc, route or {})
     if isinstance(exc, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
         why = ("Claude rejected the API key. Check ANTHROPIC_API_KEY in backend/.env "
                "(a Console key starting sk-ant-api03-).")
@@ -306,6 +324,28 @@ def cloud_failure_note(exc: BaseException) -> str:
         why = "Claude could not be reached."
     else:
         why = "Claude could not answer."
+    return f"_{why} Answered by the local model instead._\n\n"
+
+
+def openai_failure_note(exc: BaseException, route: dict) -> str:
+    """The same for an OpenAI-compatible provider, named by its label."""
+    label = route.get("cloud_label") or "The cloud model"
+    spec = next((m for m in cloud_models.load_models() if m.name == route.get("cloud_model")), None)
+    key = spec.api_key_env if spec else "its API key"
+    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
+        why = f"{label} rejected the API key. Check {key} in backend/.env."
+    elif isinstance(exc, openai.NotFoundError):
+        why = f"{label}: the model was not found for this API key."
+    elif isinstance(exc, openai.RateLimitError):
+        why = f"{label}: rate limit or credit balance reached."
+    elif isinstance(exc, openai.APITimeoutError):
+        why = f"{label} did not answer in time."
+    elif isinstance(exc, openai.APIConnectionError):
+        why = f"{label} could not be reached."
+    elif isinstance(exc, openai.InternalServerError):
+        why = f"{label} is unavailable right now."
+    else:
+        why = f"{label} could not answer."
     return f"_{why} Answered by the local model instead._\n\n"
 
 
@@ -493,7 +533,7 @@ def add_langgraph_route(app: FastAPI, graph, path: str):
             # tool call in pieces: only the first piece carries the id and name.
             call_ids_by_index: dict = {}
             emitted_text = ""
-            cloud_tokens = {"input": 0, "output": 0}
+            cloud_tokens = {"input": 0, "output": 0, "cached": 0}
             if route_note:
                 controller.append_text(route_note)
 
@@ -567,6 +607,8 @@ def add_langgraph_route(app: FastAPI, graph, path: str):
                             usage = getattr(msg, "usage_metadata", None) or {}
                             cloud_tokens["input"] += usage.get("input_tokens", 0) or 0
                             cloud_tokens["output"] += usage.get("output_tokens", 0) or 0
+                            details = usage.get("input_token_details") or {}
+                            cloud_tokens["cached"] += details.get("cache_read", 0) or 0
                         else:
                             append_deduped_text(content_to_text(msg.content))
 
@@ -606,7 +648,7 @@ def add_langgraph_route(app: FastAPI, graph, path: str):
                     # Re-running with no input resumes from the checkpoint, so
                     # the step that failed runs again, now locally.
                     logger.warning("cloud turn failed, answering locally: %s", exc)
-                    controller.append_text(cloud_failure_note(exc))
+                    controller.append_text(cloud_failure_note(exc, route))
                     emitted_text = ""
                     await consume(None, {**configurable, "answer_with": "local"})
             except Exception as exc:
