@@ -240,7 +240,7 @@ as-is)
 
 | Setting | Default | Notes |
 |---|---|---|
-| Temperature, max output tokens | from the model card (1.0 for DeepSeek) / 4000 | |
+| Temperature, max output tokens | from the model card / 4000 | |
 | Thinking | off | off / low / high; sent per request (`reasoning_effort`) |
 | Extra request fields | none | JSON merged into each request, e.g. `chat_template_kwargs` |
 | Cold-start policy | wait up to 180 s | Then: show "still starting" and keep waiting, or answer locally this turn |

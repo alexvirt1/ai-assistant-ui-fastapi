@@ -88,12 +88,12 @@ def to_core_messages(messages: list) -> list[dict]:
     turn: list[dict] = []
 
     # Token usage of cloud-written messages in the turn being assembled.
-    cloud = {"input": 0, "output": 0, "model": None}
+    cloud = {"input": 0, "output": 0, "cached": 0, "model": None}
 
     def end_assistant_turn() -> None:
         if cloud["model"]:
             turn.append(_cloud_badge(cloud))
-        cloud.update(input=0, output=0, model=None)
+        cloud.update(input=0, output=0, cached=0, model=None)
         # Text is what makes a turn worth showing: the tool parts render
         # nothing once complete, so a turn without text is a blank bubble.
         # The exception is a tool whose card *is* the content - a generated
@@ -115,11 +115,15 @@ def to_core_messages(messages: list) -> list[dict]:
 
         elif isinstance(message, AIMessage):
             meta = message.response_metadata or {}
-            if meta.get("model_provider") == "anthropic":
+            # Answers from a cloud model (Claude, Kimi) carry their usage, for
+            # the cost badge replayed with the chat. Local models report "ollama".
+            if meta.get("model_provider") in ("anthropic", "openai"):
                 usage = message.usage_metadata or {}
                 cloud["input"] += usage.get("input_tokens", 0) or 0
                 cloud["output"] += usage.get("output_tokens", 0) or 0
-                cloud["model"] = meta.get("model_name") or meta.get("model") or "claude"
+                details = usage.get("input_token_details") or {}
+                cloud["cached"] += details.get("cache_read", 0) or 0
+                cloud["model"] = meta.get("model_name") or meta.get("model") or "cloud"
             text = content_to_text(message.content)
             if text:
                 turn.append({"type": "text", "text": text})
@@ -149,7 +153,7 @@ def _cloud_badge(cloud: dict) -> dict:
     from ..cloud import models as cloud_models  # avoids an import cycle at startup
 
     spec = cloud_models.by_model_id(cloud["model"])
-    cost = spec.cost(cloud["input"], cloud["output"]) if spec else 0.0
+    cost = spec.cost(cloud["input"], cloud["output"], cloud.get("cached", 0)) if spec else 0.0
     return {
         "type": "tool-call",
         "toolCallId": f"cloud-replay-{cloud['input']}-{cloud['output']}",

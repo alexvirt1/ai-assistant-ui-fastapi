@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { formatUsd, getHybrid, requestFields, resetHybrid, setHybrid, transcriptForClaude } from "./hybrid";
+import {
+  cloudModels,
+  formatUsd,
+  getHybrid,
+  requestFields,
+  resetHybrid,
+  setHybrid,
+  transcriptForClaude,
+} from "./hybrid";
 
 beforeEach(() => resetHybrid());
 
@@ -20,7 +28,34 @@ describe("requestFields", () => {
   it("resets per chat", () => {
     setHybrid({ mode: "cloud", allowDocuments: true, escalateNext: true });
     resetHybrid("auto");
-    expect(getHybrid()).toEqual({ mode: "auto", allowDocuments: false, escalateNext: false });
+    expect(getHybrid()).toEqual({
+      mode: "auto",
+      allowDocuments: false,
+      escalateNext: false,
+      cloudModel: null,
+    });
+  });
+
+  it("sends the chat's cloud model once one is picked", () => {
+    const body = Object.defineProperties({}, Object.getOwnPropertyDescriptors(requestFields));
+    setHybrid({ mode: "cloud", cloudModel: "kimi-k3.1-pro" });
+    expect(JSON.parse(JSON.stringify({ ...body }))).toMatchObject({
+      mode: "cloud",
+      cloudModel: "kimi-k3.1-pro",
+    });
+  });
+});
+
+describe("cloudModels", () => {
+  const claude = { name: "claude-sonnet", label: "Claude Sonnet 5.5", model: "claude-sonnet-5-5" };
+  const kimi = { name: "kimi-k3.1-pro", label: "Kimi K3.1 Pro", model: "kimi-k3.1-pro" };
+  const status = { configured: true, model: claude, budget_usd: 10, month_spent_usd: 0 };
+
+  it("lists every model, or the default from an older backend", () => {
+    expect(cloudModels({ ...status, models: [claude, kimi] })).toEqual([claude, kimi]);
+    expect(cloudModels(status)).toEqual([claude]);
+    expect(cloudModels({ ...status, configured: false })).toEqual([]);
+    expect(cloudModels(null)).toEqual([]);
   });
 });
 

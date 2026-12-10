@@ -149,8 +149,9 @@ def test_cloud_prompt_documents_only_when_allowed():
 # --- routing ---------------------------------------------------------------
 
 class Req:
-    def __init__(self, mode=None, escalate=None, docs=None):
+    def __init__(self, mode=None, escalate=None, docs=None, cloud_model=None):
         self.mode, self.escalate, self.allowCloudDocuments = mode, escalate, docs
+        self.cloudModel = cloud_model
 
 
 @pytest.fixture

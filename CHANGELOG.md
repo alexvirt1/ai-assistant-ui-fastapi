@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+**Added: Kimi K3.1 Pro as a second cloud model.** A chat in Cloud mode now picks which cloud model
+answers: Claude Sonnet 5.5 or Kimi K3.1 Pro (Moonshot's API, `MOONSHOT_API_KEY`). The choice is
+saved per chat. Auto mode still proposes the default (the first entry in `cloud_models.yaml`).
+
+- **Any OpenAI-compatible API** can be a cloud model (`provider: openai_compatible` with a
+  `base_url`); the same path will serve a RunPod endpoint.
+- **Kimi's reasoning is kept within a turn:** Kimi requires each assistant message of a tool loop
+  to come back with its `reasoning_content`, which LangChain's OpenAI client drops; a small
+  subclass keeps it. The reasoning is never shown in the chat.
+- **Kimi's fixed sampling is respected:** no temperature or top_p is sent; `reasoning_effort: low`
+  keeps chat turns quick.
+- **Cost counts cached input** at its own price (Kimi $0.20 per million instead of $2).
+- **Failures fall back to the local model** with a note naming the provider, as for Claude.
+- **Data-use warning:** models with a `privacy_note` are marked ⚠ in the mode picker.
+
+**Upgrading.** Set `MOONSHOT_API_KEY` in `backend/.env`. The backend adds a `cloud_model` column
+to `chat_threads` on start. Restart the backend and the frontend.
+
 ## [1.13.2] - 2026-12-05
 
 **Fixed: the chosen chat model was forgotten on every restart.** The choice lived in memory only, so

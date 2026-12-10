@@ -45,12 +45,65 @@ describe("HybridControls", () => {
     await waitFor(() => expect((select as HTMLSelectElement).value).toBe("auto"));
     expect(select.getAttribute("title")).toBe("Cloud spend: $0.42 of $10.00 this month");
 
-    await act(async () => fireEvent.change(select, { target: { value: "cloud" } }));
+    await act(async () => fireEvent.change(select, { target: { value: "cloud:claude-sonnet" } }));
     expect(getHybrid().mode).toBe("cloud");
     const patch = fetchMock.mock.calls.find(([, init]) => (init as RequestInit)?.method === "PATCH");
-    expect(JSON.parse((patch![1] as RequestInit).body as string)).toEqual({ mode: "cloud" });
+    expect(JSON.parse((patch![1] as RequestInit).body as string)).toEqual({
+      mode: "cloud",
+      cloudModel: "claude-sonnet",
+    });
 
     await act(async () => fireEvent.click(screen.getByRole("checkbox")));
     expect(getHybrid().allowDocuments).toBe(true);
+  });
+
+  const kimi = {
+    name: "kimi-k3.1-pro",
+    label: "Kimi K3.1 Pro",
+    model: "kimi-k3.1-pro",
+    provider: "openai_compatible",
+    privacy_note: "May train on what you send.",
+  };
+  const both = { ...configured, models: [configured.model, kimi] };
+
+  it("offers one Cloud entry per model and marks a data-use warning", async () => {
+    backend(both);
+    render(<HybridControls threadId="t1" />);
+    await screen.findByRole("combobox", { name: "Who answers in this chat" });
+    const options = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual([
+      "Local only",
+      "Auto (ask before Claude Sonnet 5.5)",
+      "Claude Sonnet 5.5",
+      "Kimi K3.1 Pro ⚠",
+    ]);
+  });
+
+  it("restores and saves the chat's cloud model", async () => {
+    const fetchMock = backend(both, { mode: "cloud", allowCloudDocuments: false, cloudModel: "kimi-k3.1-pro" });
+    render(<HybridControls threadId="t1" />);
+    const select = (await screen.findByRole("combobox", {
+      name: "Who answers in this chat",
+    })) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("cloud:kimi-k3.1-pro"));
+    expect(screen.getByRole("button", { name: /About Kimi K3.1 Pro/ })).toBeTruthy();
+
+    await act(async () => fireEvent.change(select, { target: { value: "cloud:claude-sonnet" } }));
+    expect(getHybrid().cloudModel).toBe("claude-sonnet");
+    const patch = fetchMock.mock.calls.find(([, init]) => (init as RequestInit)?.method === "PATCH");
+    expect(JSON.parse((patch![1] as RequestInit).body as string)).toEqual({
+      mode: "cloud",
+      cloudModel: "claude-sonnet",
+    });
+    expect(screen.queryByRole("button", { name: /About Kimi/ })).toBeNull();
+  });
+
+  it("falls back to the default when the chat's model is no longer offered", async () => {
+    backend(configured, { mode: "cloud", allowCloudDocuments: false, cloudModel: "kimi-k3.1-pro" });
+    render(<HybridControls threadId="t1" />);
+    const select = (await screen.findByRole("combobox", {
+      name: "Who answers in this chat",
+    })) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("cloud:claude-sonnet"));
   });
 });
