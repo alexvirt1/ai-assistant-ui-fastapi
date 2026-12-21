@@ -1,0 +1,4 @@
+{"part": "speed", "test": "placement", "gpu_share": 0.0}
+{"part": "speed", "test": "write", "run": 0, "write_tok_s": 5.765143208783649, "first_token_s": null, "output_tokens": 450, "seconds": 82.17482072697021}
+{"part": "speed", "test": "read-2000", "run": 0, "prompt_tokens": 2492, "read_tok_s": 14.131935752182375, "seconds": 182.52839924488217}
+{"part": "speed", "test": "read-6000", "run": 0, "prompt_tokens": 7579, "read_tok_s": 12.532408342493685, "seconds": 612.269983622944}
